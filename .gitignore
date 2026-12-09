@@ -221,3 +221,65 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==============================================================================
+# Project-Specific Exclusions (Job Search Automation)
+# ==============================================================================
+
+# Environment & Secrets
+.env.*
+*.env
+!.env.example
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*service-account*.json
+.n8n/
+
+# Python virtual environment directories
+.venv/
+
+# SQLite Databases & Journals
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Local Candidate Data, Resumes & Generated Application Documents
+data/*
+!data/.gitkeep
+!data/README.md
+local_data/
+candidate_data/
+resumes_private/
+generated/
+
+# Local handover documents (contain personal candidate details)
+Handover *.txt
+
+# Logs, Backups & Temporary Files
+logs/
+*.tmp
+*.bak
+*.swp
+*~
+tmp/
+temp/
+
+# IDE, OS & Local Worktree State
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+.worktrees/
+

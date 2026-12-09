@@ -1,0 +1,24 @@
+registry_version: "1.0.0"
+
+providers:
+  gemini:
+    display_name: "Google Gemini API"
+    base_url: "https://generativelanguage.googleapis.com/v1beta"
+    api_key_env: "GEMINI_API_KEY"
+  openrouter:
+    display_name: "OpenRouter"
+    base_url: "https://openrouter.ai/api/v1"
+    api_key_env: "OPENROUTER_API_KEY"
+
+# Add verified model entries here after checking actual provider availability and limits.
+# Schema per entry:
+#   - provider: gemini | openrouter
+#     model_id: "<provider-model-id>"
+#     display_name: "<human label>"
+#     capabilities: ["chat", "json"]
+#     supports_structured_output: true
+#     context_window: null
+#     availability_status: "unverified"
+#     approved_for_production: false
+#     last_tested_utc: null
+models: []

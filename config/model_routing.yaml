@@ -1,0 +1,87 @@
+routing_version: "1.0.0"
+updated_at_utc: "2026-12-09T00:00:00Z"
+
+tasks:
+  job_classification:
+    preferred:
+      provider: gemini
+      model: "${JOB_CLASSIFICATION_MODEL}"
+    fallback:
+      provider: openrouter
+      model: "${JOB_CLASSIFICATION_FALLBACK_MODEL}"
+    output_format: json
+    quality_threshold: 0.85
+    max_retries: 2
+    timeout_seconds: 30
+    max_tokens: 1024
+    require_validation: false
+
+  skill_extraction:
+    preferred:
+      provider: gemini
+      model: "${SKILL_EXTRACTION_MODEL}"
+    fallback:
+      provider: openrouter
+      model: "${SKILL_EXTRACTION_FALLBACK_MODEL}"
+    output_format: json
+    quality_threshold: 0.90
+    max_retries: 2
+    timeout_seconds: 45
+    max_tokens: 2048
+    require_validation: false
+
+  job_matching:
+    preferred:
+      provider: gemini
+      model: "${JOB_MATCHING_MODEL}"
+    fallback:
+      provider: openrouter
+      model: "${JOB_MATCHING_FALLBACK_MODEL}"
+    output_format: json
+    quality_threshold: 0.90
+    max_retries: 2
+    timeout_seconds: 60
+    max_tokens: 2048
+    require_validation: false
+
+  resume_tailoring:
+    preferred:
+      provider: gemini
+      model: "${RESUME_WRITING_MODEL}"
+    fallback:
+      provider: openrouter
+      model: "${RESUME_WRITING_FALLBACK_MODEL}"
+    output_format: json
+    quality_threshold: 0.95
+    max_retries: 2
+    timeout_seconds: 120
+    max_tokens: 4096
+    require_validation: true
+
+  resume_validation:
+    preferred:
+      provider: openrouter
+      model: "${RESUME_REVIEW_MODEL}"
+    fallback:
+      provider: gemini
+      model: "${RESUME_REVIEW_FALLBACK_MODEL}"
+    output_format: json
+    quality_threshold: 0.95
+    max_retries: 2
+    timeout_seconds: 90
+    max_tokens: 2048
+    require_validation: false
+
+  feedback_analysis:
+    preferred:
+      provider: gemini
+      model: "${FEEDBACK_MODEL}"
+    fallback:
+      provider: openrouter
+      model: "${FEEDBACK_FALLBACK_MODEL}"
+    output_format: json
+    quality_threshold: 0.85
+    max_retries: 2
+    timeout_seconds: 90
+    max_tokens: 2048
+    require_validation: false

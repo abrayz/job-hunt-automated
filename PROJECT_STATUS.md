@@ -2,65 +2,66 @@
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
 **Last Updated:** 2026-12-09  
-**Current Phase:** Phase 0 — Initial Repository Setup (awaiting human review before baseline commit and Phase 1)
+**Current Phase:** Phase 1 + Early Phase 4 Foundation Complete (`main`); holding for Phase 2
 
 ---
 
 ## 1. Repository & Git Baseline
 
-- **Active Branch:** `main` (tracking `origin/main`)
+- **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
+- **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
+- **Active Branch:** `main` (integrating `feature/foundation`, holding for Phase 2)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
-- **Initial Commit Hash:** `2b916c2e22532366943b840a42ec6c9705a6782a` (`Initial commit`: `.gitignore`, `README.md`)
-- **Connectivity Verified:** `git ls-remote --heads origin` and `git fetch --dry-run origin` succeeded (exit code 0)
-- **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded from Git via `.gitignore` (`Handover *.txt`) to prevent personal candidate details from being committed.
+- **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
 ---
 
-## 2. Initial Setup Checklist (Handover 3.1 Section 9)
+## 2. Environment & Tooling Status
 
-- [x] Inspect existing repository, remote, branch, and working-tree status
-- [x] Verify GitHub remote connectivity (`origin` fetch/ls-remote)
-- [x] Preserve existing `README.md` and `.gitignore` base rules without overwriting
-- [x] Extend `.gitignore` for `.env*`, credentials, SQLite DBs, local candidate data, resumes, generated docs, handover files, logs, and worktrees
-- [x] Create `.env.example` with placeholder variables and zero secrets
-- [x] Create `data/README.md` placeholder for local-only runtime storage
-- [x] Create `AGENTS.md` with architecture boundaries, security rules, Git strategy, and specialist coordination rules
-- [x] Create `PROJECT_STATUS.md`
-- [x] Configure the five specialist agent definitions in `.agents/agents/`
-- [x] Verify isolated Git worktree functionality (verified outside OneDrive; see Section 5)
-- [ ] Create and push baseline setup commit after human review
+- **Python Runtime:** Python `3.15.3` installed; project `.venv` created with editable install (`pyproject.toml` + `pydantic`, `pyyaml`, `httpx`, `python-dotenv`, `pypdf`, `pytest`, `ruff`).
+- **n8n Orchestration:** `n8n` `2.50.8` installed globally via npm (`sqlite3` native addon `node_sqlite3.node` built and `n8n audit` verified exiting `0`).
+  - **Operational Note:** `n8n` 2.x excludes `n8n-nodes-base.executeCommand` by default, confirming that Python HTTP endpoints (rather than shell execution nodes) should be used when wiring n8n workflows to the Python engine.
+- **SQLite Database:** Local database initialized at `data/job_hunt.db` via `scripts/init_foundation.py` with migration `0001` applied (`data/` remains gitignored).
+- **Candidate Resume:** Local resume PDF placed in `data/` (gitignored; never committed).
+- **Credentials & Model IDs:** Local `.env` created with `GEMINI_API_KEY` and `OPENROUTER_API_KEY` (live `/models` checks returned HTTP `200`; `.env` confirmed gitignored). Task model IDs pending selection in `.env`.
 
 ---
 
-## 3. Architectural Decisions Recorded
+## 3. Completed Deliverables (`feature/foundation`)
 
-1. **Runtime Stack:** n8n orchestration + Python application engine + model-agnostic AI routing layer (Gemini primary, OpenRouter independent fallback) + SQLite initially (clean repository/migration layer for future Neon PostgreSQL migration).
-2. **Development-Time Separation:** Antigravity custom subagents (`.agents/agents/`) and OpenCode are development-time tools only and must never become runtime dependencies.
-3. **Human-in-the-Loop Controls:** Explicit human approval is mandatory before application submission, production model-routing changes, merges into `main`, and Git commits/pushes.
-4. **No Premature Scaffolding:** Empty `src/`, `config/`, `workflows/`, and `tests/` folders are omitted until Phase 1/4 implementation begins, avoiding empty boilerplate.
-5. **Worktree Placement:** Because the repository resides under OneDrive, isolated Git worktrees for parallel specialists should be created outside OneDrive (e.g. `%USERPROFILE%\.worktrees\job-hunt-automated\`).
+- **Packaging & Configuration:**
+  - `pyproject.toml`
+  - `config/app.yaml`, `config/model_routing.yaml`, `config/model_registry.yaml`, `config/pricing.yaml`
+- **Core Contracts, Config & Security (`src/core/`):**
+  - `src/core/config.py`: `.env` loader + `${VAR:default}` YAML expansion
+  - `src/core/logging.py`: structured logging + `SecretRedactingFilter`
+  - `src/core/contracts.py`: shared enums & Pydantic DTOs (`NormalizedAIResponse`, `ModelRunRecord`, `CandidateProfile`, `NormalizedJob`, `JobEvaluationResult`, `ResumePackage`, `SkillProficiency`, `ApplicationStatus`, etc.)
+- **Database & Migrations (`src/database/`):**
+  - `src/database/connection.py`: `DatabaseManager` with `PRAGMA foreign_keys = ON`, WAL mode, transactions
+  - `src/database/migrations/runner.py` & `src/database/migrations/sql/0001_initial_schema.sql`: 29 canonical tables, indexes, and application approval `CHECK` constraints
+  - `src/database/repositories/ai_runs.py` & `src/database/repositories/candidates.py`
+- **Model-Agnostic AI Layer (`src/ai/`):**
+  - `src/ai/exceptions.py`: recoverable vs non-recoverable error classification
+  - `src/ai/providers/`: `LLMProvider` ABC, `GeminiProvider` (header-based `x-goog-api-key`), `OpenRouterProvider`, `ProviderRegistry`
+  - `src/ai/pricing.py`: dated/versioned pricing catalog with `unavailable` preservation when usage is missing
+  - `src/ai/validation.py`, `src/ai/registry.py`, `src/ai/performance.py`, `src/ai/router.py`
+- **Resume Ingestion Helper & CLI:**
+  - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
+  - `scripts/init_foundation.py`
+- **Tests (`tests/unit/`):**
+  - 6 test modules, `25 passed` via `.\.venv\Scripts\pytest -v` (mocked `httpx.MockTransport`, in-memory SQLite, synthetic generated PDF)
+  - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
 
 ---
 
-## 4. Environment Prerequisites & Known Blockers
+## 4. Worktree Isolation Verification
 
-- **Python Runtime Missing:** `python` / `py` / `uv` / `pip` are not currently installed or on `PATH` (Python 3.11+ required before Phase 1 backend setup and tests).
-- **n8n / Container Runtime Missing:** Neither `n8n` nor `docker` / `wsl` is installed locally. Node.js `v26.14.0` (`npm`/`npx`) is installed; verify n8n Node compatibility (Node LTS 20/22 or Docker) before local n8n setup.
-- **Runtime Credentials & Model IDs:** `.env` is not created yet; `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, and verified task model IDs must be populated locally when runtime testing begins.
-- **Local Candidate Resume & Preferences:** Candidate resume file and confirmed location/remote/compensation constraints must be stored locally in `data/` outside Git before resume parsing and matching calibration.
+- **Status:** Passed (2026-12-09) — verified outside OneDrive (`%TEMP%\job-hunt-worktree-test`).
+- **Operational Note:** Keep specialist worktrees outside OneDrive (e.g., `%USERPROFILE%\.worktrees\job-hunt-automated\<branch>`).
 
 ---
 
-## 5. Worktree Isolation Verification
+## 5. Recommended Next Implementation Task
 
-- **Status:** Passed (2026-12-09)
-- **Test Performed:** Created isolated worktree on branch `test/worktree-verify` at `%TEMP%\job-hunt-worktree-test` (outside OneDrive), created a temporary probe file inside the worktree, verified it was isolated from the main working tree, and cleanly removed the worktree and temporary branch.
-- **Operational Note:** Keep specialist worktrees outside OneDrive (e.g., `%USERPROFILE%\.worktrees\job-hunt-automated\<branch>`) to avoid cloud-sync locking conflicts.
-
----
-
-## 6. Recommended Next Implementation Task
-
-After human review and approval of the baseline setup commit:
-1. Install Python 3.11/3.12 and create `.venv` with `pytest` and `ruff`.
-2. **Phase 1 + Early Phase 4 Foundation:** Establish shared domain contracts, SQLite schema and initial migrations (`src/database/`), configuration loading, editable local candidate profile schema (`data/`), and the core model-agnostic `LLMProvider` interface + Gemini/OpenRouter adapters + task router + `ai_model_runs` audit persistence (`src/ai/`).
+1. Push `main` to `origin/main` when approved, and finalize task model IDs in local `.env`.
+2. Begin **Phase 2 (Job Discovery on `feature/job-discovery`)** and/or **Phase 3 (Matching & Ranking on `feature/job-matching`)** using the specialist agents in isolated worktrees outside OneDrive against the shared contracts and SQLite schema.

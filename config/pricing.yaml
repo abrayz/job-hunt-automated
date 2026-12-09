@@ -1,0 +1,16 @@
+pricing_version: "1.0.0"
+default_currency: "USD"
+
+# Dated, versioned pricing table for cost estimation.
+# Do not invent model rates; add entries with verified provider pricing and effective dates.
+# Schema per rate:
+#   - provider: gemini | openrouter
+#     model_id: "<provider-model-id>"
+#     effective_from_utc: "2026-12-09T00:00:00Z"
+#     effective_to_utc: null
+#     input_cost_per_1m: 0.0
+#     output_cost_per_1m: 0.0
+#     currency: "USD"
+#     is_free_tier: false
+#     notes: "Source URL or verification note"
+rates: []

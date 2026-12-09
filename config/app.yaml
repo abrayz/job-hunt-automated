@@ -1,0 +1,28 @@
+app:
+  name: job-hunt-automated
+  environment: development
+
+database:
+  type: "${DATABASE_TYPE:sqlite}"
+  url: "${DATABASE_URL:sqlite:///data/job_hunt.db}"
+
+logging:
+  level: "${LOG_LEVEL:INFO}"
+
+paths:
+  data_dir: "data"
+  candidate_profile: "data/candidate_profile.yaml"
+  model_routing: "config/model_routing.yaml"
+  model_registry: "config/model_registry.yaml"
+  pricing: "config/pricing.yaml"
+
+discovery:
+  target_market: "India"
+  target_locations:
+    - "Bengaluru"
+    - "Hyderabad"
+    - "Pune"
+    - "Mumbai"
+    - "Delhi NCR"
+    - "Chennai"
+    - "Remote"

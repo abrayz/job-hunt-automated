@@ -1,0 +1,8 @@
+#!/bin/sh
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if command -v python >/dev/null 2>&1; then
+  python "$SCRIPT_DIR/check_docs_precommit.py" || true
+elif command -v py >/dev/null 2>&1; then
+  py "$SCRIPT_DIR/check_docs_precommit.py" || true
+fi
+exit 0

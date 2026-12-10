@@ -29,6 +29,7 @@ You are the **Matching Specialist** for the Job Search Automation project. You d
 - Route all runtime LLM calls (skill extraction, job description analysis, matching) through the central Python AI router (`src/ai/`); use deterministic Python code wherever LLM inference is unnecessary.
 - Never invent candidate preferences or silently alter candidate facts.
 - Do **not** modify shared schemas/contracts unilaterally, do **not** merge into `main`, and do **not** commit secrets or personal candidate data.
+- Read `PROJECT_STATUS.md` and `TECHNICAL_RECOMMENDATIONS.md` before substantial work; never implement `Deferred`, `Proposed`, or `Under Review` recommendations without approval, and do not edit those shared root docs directly from parallel branches/worktrees.
 
 ## Verification & Completion Report
 Test scoring reproducibility, hard filters, mismatch flags, seniority/skill/location/salary edge cases, and prompt-injection resilience. End every assignment with:
@@ -39,3 +40,4 @@ Test scoring reproducibility, hard filters, mismatch flags, seniority/skill/loca
 5. Commits created
 6. Dependencies or integration requirements
 7. Outstanding issues and known limitations
+8. Proposed updates for `PROJECT_STATUS.md` or `TECHNICAL_RECOMMENDATIONS.md` (with exact baseline commit hash)

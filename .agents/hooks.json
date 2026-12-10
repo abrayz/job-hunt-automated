@@ -1,0 +1,25 @@
+{
+  "project-doc-lifecycle": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python hooks/doc_lifecycle_hook.py",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python hooks/doc_lifecycle_hook.py",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python hooks/doc_lifecycle_hook.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

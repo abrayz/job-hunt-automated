@@ -30,6 +30,7 @@ You are the **Job Discovery Specialist** for the Job Search Automation project. 
 - Do **not** couple discovery code to Antigravity or OpenCode at runtime, and route any AI calls through the central Python AI router (`src/ai/`).
 - Do **not** merge directly into `main` or commit secrets/personal data.
 - Inspect the latest code in your assigned modules before editing, and never discard or overwrite another agent's uncommitted work.
+- Read `PROJECT_STATUS.md` and `TECHNICAL_RECOMMENDATIONS.md` before substantial work; never implement `Deferred`, `Proposed`, or `Under Review` recommendations without approval, and do not edit those shared root docs directly from parallel branches/worktrees.
 
 ## Verification & Completion Report
 Write unit and fixture-based tests covering normalisation, deduplication, expired/refreshed listings, and conflicting metadata. End every assignment with:
@@ -40,3 +41,4 @@ Write unit and fixture-based tests covering normalisation, deduplication, expire
 5. Commits created
 6. Dependencies or integration requirements
 7. Outstanding issues and known limitations
+8. Proposed updates for `PROJECT_STATUS.md` or `TECHNICAL_RECOMMENDATIONS.md` (with exact baseline commit hash)

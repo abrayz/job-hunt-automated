@@ -32,6 +32,7 @@ You are the **Resume Specialist** for the Job Search Automation project. You par
 - **Privacy:** Never commit real resumes, personal candidate details, or generated application packages to Git. Use synthetic/anonymised fixtures in `tests/fixtures/`.
 - Route all runtime LLM calls through the central Python AI router (`src/ai/`); never call vendor SDKs directly or hardcode model IDs.
 - Do **not** modify shared schemas/contracts unilaterally, do **not** merge into `main`, and never overwrite another agent's uncommitted work.
+- Read `PROJECT_STATUS.md` and `TECHNICAL_RECOMMENDATIONS.md` before substantial work; never implement `Deferred`, `Proposed`, or `Under Review` recommendations without approval, and do not edit those shared root docs directly from parallel branches/worktrees.
 
 ## Verification & Completion Report
 Test resume parsing, dual positioning output, version linkage, and factual-validation rejection of unsupported claims. End every assignment with:
@@ -42,3 +43,4 @@ Test resume parsing, dual positioning output, version linkage, and factual-valid
 5. Commits created
 6. Dependencies or integration requirements
 7. Outstanding issues and known limitations
+8. Proposed updates for `PROJECT_STATUS.md` or `TECHNICAL_RECOMMENDATIONS.md` (with exact baseline commit hash)

@@ -64,7 +64,7 @@ This repository implements an AI-assisted job-search automation focused on disco
 
 ## 5. Multi-Agent Coordination & OpenCode Collaboration
 
-- **Lead Architect / Integrator (Main Antigravity Session):** Owns overall architecture, database schema and migrations, shared interfaces/contracts, integration, regression testing, and `PROJECT_STATUS.md`.
+- **Lead Architect / Integrator (Main Antigravity Session):** Owns overall architecture, database schema and migrations, shared interfaces/contracts, integration, regression testing, `PROJECT_STATUS.md`, and `TECHNICAL_RECOMMENDATIONS.md`.
 - **Specialist Agents (`.agents/agents/`):**
   1. `job-discovery-specialist` (`flash`) -> `feature/job-discovery`
   2. `resume-specialist` (`pro`) -> `feature/resume-engine`
@@ -89,3 +89,13 @@ Every specialist agent must conclude its task with:
 5. Commits created
 6. Dependencies or integration requirements
 7. Outstanding issues and known limitations
+8. Proposed updates for `PROJECT_STATUS.md` or `TECHNICAL_RECOMMENDATIONS.md` (including baseline commit hash; do not edit those root files directly from parallel specialist worktrees)
+
+---
+
+## 6. Persistent Project Memory & Documentation Lifecycle
+
+- **Pre-Work Review:** Before starting any substantial development, architecture, or review task, read `PROJECT_STATUS.md` (implemented state) and `TECHNICAL_RECOMMENDATIONS.md` (pending, under-review, and deferred items). Do not duplicate completed work or re-investigate settled findings.
+- **Approval Boundary:** Never implement `Deferred`, `Proposed`, or `Under Review` recommendations from `TECHNICAL_RECOMMENDATIONS.md` without explicit human approval.
+- **Post-Work Maintenance:** After completed development work, follow the `project-lifecycle` skill (`.agents/skills/project-lifecycle/SKILL.md`) to update `PROJECT_STATUS.md`, log newly identified findings with their exact baseline Git commit, and remove completed entries from `TECHNICAL_RECOMMENDATIONS.md` only after verification.
+- **Shared Doc Ownership:** Only the Lead Architect / orchestrating session modifies `PROJECT_STATUS.md` and `TECHNICAL_RECOMMENDATIONS.md`. Delegated subagents read them for context and report proposed updates in item #8 of their completion report.

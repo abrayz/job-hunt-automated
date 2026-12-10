@@ -51,6 +51,12 @@
 - **Tests (`tests/unit/`):**
   - 6 test modules, `25 passed` via `.\.venv\Scripts\pytest -v` (mocked `httpx.MockTransport`, in-memory SQLite, synthetic generated PDF)
   - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
+- **Persistent Project Memory & Automated Documentation Lifecycle:**
+  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, `Approved`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-014`).
+  - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
+  - `.agents/skills/project-lifecycle/SKILL.md`: Reusable start/completion, baseline-commit tracking, partial-implementation, and verification skill.
+  - `.agents/hooks.json` & `.agents/hooks/doc_lifecycle_hook.py`: Native Antigravity `SessionStart`, `PreInvocation` (debounced), and `Stop` (anti-loop) hooks distinguishing application-code changes from documentation-only changes.
+  - `.githooks/pre-commit` & `.githooks/check_docs_precommit.py`: Warning-only Git pre-commit check (activated locally via `git config core.hooksPath .githooks`).
 
 ---
 

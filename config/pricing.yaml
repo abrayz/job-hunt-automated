@@ -2,15 +2,86 @@ pricing_version: "1.0.0"
 default_currency: "USD"
 
 # Dated, versioned pricing table for cost estimation.
-# Do not invent model rates; add entries with verified provider pricing and effective dates.
-# Schema per rate:
-#   - provider: gemini | openrouter
-#     model_id: "<provider-model-id>"
-#     effective_from_utc: "2026-12-09T00:00:00Z"
-#     effective_to_utc: null
-#     input_cost_per_1m: 0.0
-#     output_cost_per_1m: 0.0
-#     currency: "USD"
-#     is_free_tier: false
-#     notes: "Source URL or verification note"
-rates: []
+# OpenRouter rates recorded from live /api/v1/models on 2026-12-09.
+# Gemini pricing is intentionally omitted until verified against official Gemini billing docs
+# (missing rates remain CostType.UNAVAILABLE rather than invented).
+rates:
+  - provider: openrouter
+    model_id: "nvidia/nemotron-3.5-super-vl:free"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    currency: "USD"
+    is_free_tier: true
+    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+
+  - provider: openrouter
+    model_id: "meta/muse-ember-1.1:free"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    currency: "USD"
+    is_free_tier: true
+    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+
+  - provider: openrouter
+    model_id: "particle-ai/particle-1:free"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    currency: "USD"
+    is_free_tier: true
+    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+
+  - provider: openrouter
+    model_id: "recursive/flint-v1.1:free"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    currency: "USD"
+    is_free_tier: true
+    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.12
+    output_cost_per_1m: 0.48
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-09"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash-1017"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.02
+    output_cost_per_1m: 0.20
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-09"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v3.2"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.28
+    output_cost_per_1m: 0.42
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-09"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-chat"
+    effective_from_utc: "2026-12-09T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.32
+    output_cost_per_1m: 0.89
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-09"

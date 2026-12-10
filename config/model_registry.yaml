@@ -10,15 +10,125 @@ providers:
     base_url: "https://openrouter.ai/api/v1"
     api_key_env: "OPENROUTER_API_KEY"
 
-# Add verified model entries here after checking actual provider availability and limits.
-# Schema per entry:
-#   - provider: gemini | openrouter
-#     model_id: "<provider-model-id>"
-#     display_name: "<human label>"
-#     capabilities: ["chat", "json"]
-#     supports_structured_output: true
-#     context_window: null
-#     availability_status: "unverified"
-#     approved_for_production: false
-#     last_tested_utc: null
-models: []
+# Verified via live /models & JSON smoke probes on 2026-12-09.
+# approved_for_production remains false until task evaluation benchmarks pass.
+models:
+  - provider: gemini
+    model_id: "gemini-3.1-flash-lite"
+    display_name: "Gemini 3.1 Flash Lite"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: gemini
+    model_id: "gemini-3.5-flash-lite"
+    display_name: "Gemini 3.5 Flash Lite"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: gemini
+    model_id: "gemini-3-flash-preview"
+    display_name: "Gemini 3 Flash Preview"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: gemini
+    model_id: "gemini-4-hydrogen"
+    display_name: "Gemini 4 Hydrogen"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "nvidia/nemotron-3.5-super-vl:free"
+    display_name: "NVIDIA Nemotron 3.5 Super VL (Free)"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1000000
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "meta/muse-ember-1.1:free"
+    display_name: "Meta Muse Ember 1.1 (Free)"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "particle-ai/particle-1:free"
+    display_name: "Particle-1 (Free)"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "recursive/flint-v1.1:free"
+    display_name: "Recursive Flint v1.1 (Free)"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 262144
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash"
+    display_name: "DeepSeek V4.1 Flash"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash-1017"
+    display_name: "DeepSeek V4.1 Flash 1017"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v3.2"
+    display_name: "DeepSeek V3.2"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 163840
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-chat"
+    display_name: "DeepSeek Chat"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 163840
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-09T15:54:00Z"

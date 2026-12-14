@@ -1,0 +1,282 @@
+scoring_version: "1.0.0"
+
+weights:
+  skill_alignment: 0.30
+  experience_alignment: 0.20
+  role_relevance: 0.15
+  seniority_alignment: 0.10
+  location_work_mode_fit: 0.10
+  compensation_fit: 0.10
+  freshness: 0.05
+
+thresholds:
+  min_apply_score: 65.0
+  strong_match_score: 80.0
+  max_age_hours_fresh: 24
+  max_age_hours_valid: 336
+
+proficiency_weights:
+  production: 1.0
+  practical: 0.85
+  limited_exposure: 0.45
+  learning: 0.30
+
+hard_filters:
+  block_expired_status: true
+  max_experience_gap_years: 3.0
+  block_seniority_mismatch: true
+  block_non_india_location_lock: true
+  block_unwilling_relocation: true
+  min_compensation_ratio: 0.85
+  excluded_title_niches:
+    - "salesforce"
+    - "sap basis"
+    - "mainframe"
+    - "servicenow"
+    - "peoplesoft"
+    - "mulesoft"
+    - "intern"
+    - "internship"
+    - "fresher"
+
+ai_analysis:
+  enabled_by_default: false
+  max_ai_score_adjustment: 8.0
+
+skill_taxonomy:
+  # --- Cloud Platforms & Storage ---
+  - canonical: "AWS"
+    category: "cloud_platform"
+    aliases: ["aws", "amazon web services"]
+  - canonical: "GCP"
+    category: "cloud_platform"
+    aliases: ["gcp", "google cloud platform", "google cloud"]
+  - canonical: "Azure"
+    category: "cloud_platform"
+    aliases: ["azure", "microsoft azure"]
+  - canonical: "OpenStack"
+    category: "cloud_platform"
+    aliases: ["openstack", "open stack"]
+  - canonical: "Cloud Storage"
+    category: "cloud_storage"
+    aliases:
+      - "cloud storage"
+      - "object storage"
+      - "aws s3"
+      - "s3"
+      - "azure blob storage"
+      - "google cloud storage"
+      - "gcs"
+
+  # --- Containers & Kubernetes ---
+  - canonical: "Kubernetes"
+    category: "container_orchestration"
+    aliases: ["kubernetes", "k8s"]
+  - canonical: "EKS"
+    category: "container_orchestration"
+    aliases: ["eks", "amazon eks", "aws eks"]
+  - canonical: "GKE"
+    category: "container_orchestration"
+    aliases: ["gke", "google kubernetes engine"]
+  - canonical: "AKS"
+    category: "container_orchestration"
+    aliases: ["aks", "azure kubernetes service"]
+  - canonical: "Docker"
+    category: "containers"
+    aliases: ["docker"]
+  - canonical: "Podman"
+    category: "containers"
+    aliases: ["podman"]
+  - canonical: "Helm"
+    category: "kubernetes_packaging"
+    aliases: ["helm", "helm charts"]
+  - canonical: "Kustomize"
+    category: "kubernetes_packaging"
+    aliases: ["kustomize"]
+
+  # --- Infrastructure as Code & Configuration Management ---
+  - canonical: "Terraform"
+    category: "iac"
+    aliases: ["terraform", "hashicorp terraform"]
+  - canonical: "OpenTofu"
+    category: "iac"
+    aliases: ["opentofu", "open tofu"]
+  - canonical: "Pulumi"
+    category: "iac"
+    aliases: ["pulumi"]
+  - canonical: "CloudFormation"
+    category: "iac"
+    aliases: ["cloudformation", "aws cloudformation"]
+  - canonical: "Ansible"
+    category: "configuration_management"
+    aliases: ["ansible"]
+  - canonical: "Packer"
+    category: "image_building"
+    aliases: ["packer"]
+
+  # --- CI/CD, GitOps & Source Control ---
+  - canonical: "ArgoCD"
+    category: "gitops"
+    aliases: ["argocd", "argo cd", "argo-cd"]
+  - canonical: "Flux"
+    category: "gitops"
+    aliases: ["fluxcd", "flux cd"]
+  - canonical: "GitOps"
+    category: "gitops"
+    aliases: ["gitops", "git-ops"]
+  - canonical: "Jenkins"
+    category: "cicd"
+    aliases: ["jenkins"]
+  - canonical: "GitHub Actions"
+    category: "cicd"
+    aliases: ["github actions", "gh actions"]
+  - canonical: "GitLab CI"
+    category: "cicd"
+    aliases: ["gitlab ci", "gitlab ci/cd", "gitlab-ci", "gitlab cicd"]
+  - canonical: "Azure DevOps"
+    category: "cicd"
+    aliases: ["azure devops", "azure pipelines", "azure repos"]
+  - canonical: "CircleCI"
+    category: "cicd"
+    aliases: ["circleci", "circle ci"]
+  - canonical: "Bitbucket Pipelines"
+    category: "cicd"
+    aliases: ["bitbucket pipelines", "bitbucket ci"]
+  - canonical: "CI/CD"
+    category: "cicd"
+    aliases: ["ci/cd", "ci / cd", "cicd"]
+  - canonical: "Git"
+    category: "version_control"
+    aliases: ["git"]
+
+  # --- Operating Systems, Scripting & Languages ---
+  - canonical: "Linux"
+    category: "operating_system"
+    aliases: ["linux"]
+  - canonical: "RHEL"
+    category: "operating_system"
+    aliases: ["rhel", "red hat enterprise linux", "redhat enterprise linux", "red hat linux"]
+  - canonical: "Python"
+    category: "programming"
+    aliases: ["python"]
+  - canonical: "Go"
+    category: "programming"
+    aliases: ["golang"]
+    case_sensitive_aliases: ["Go"]
+  - canonical: "Bash"
+    category: "scripting"
+    aliases: ["bash", "bash scripting", "bourne again shell"]
+  - canonical: "Shell Scripting"
+    category: "scripting"
+    aliases: ["shell scripting", "shell script", "shell scripts", "sh scripting"]
+
+  # --- Observability & Monitoring ---
+  - canonical: "Prometheus"
+    category: "observability"
+    aliases: ["prometheus"]
+  - canonical: "Grafana"
+    category: "observability"
+    aliases: ["grafana"]
+  - canonical: "Datadog"
+    category: "observability"
+    aliases: ["datadog"]
+  - canonical: "OpenTelemetry"
+    category: "observability"
+    aliases: ["opentelemetry", "otel"]
+  - canonical: "ELK"
+    category: "observability"
+    aliases: ["elk", "elasticsearch", "elk stack"]
+  - canonical: "CloudWatch"
+    category: "observability"
+    aliases: ["cloudwatch", "aws cloudwatch", "amazon cloudwatch"]
+  - canonical: "Loki"
+    category: "observability"
+    aliases: ["loki", "grafana loki"]
+  - canonical: "Jaeger"
+    category: "observability"
+    aliases: ["jaeger"]
+  - canonical: "Splunk"
+    category: "observability"
+    aliases: ["splunk"]
+
+  # --- Data, Messaging & Databases ---
+  - canonical: "Kafka"
+    category: "messaging_streaming"
+    aliases: ["kafka", "apache kafka"]
+  - canonical: "RabbitMQ"
+    category: "messaging_streaming"
+    aliases: ["rabbitmq", "rabbit mq"]
+  - canonical: "PostgreSQL"
+    category: "database"
+    aliases: ["postgresql", "postgres"]
+  - canonical: "MySQL"
+    category: "database"
+    aliases: ["mysql"]
+  - canonical: "MongoDB"
+    category: "database"
+    aliases: ["mongodb", "mongo"]
+  - canonical: "Redis"
+    category: "database_cache"
+    aliases: ["redis"]
+  - canonical: "Databricks"
+    category: "data_platform"
+    aliases: ["databricks", "azure databricks"]
+  - canonical: "Azure Data Factory"
+    category: "data_platform"
+    aliases: ["azure data factory"]
+    case_sensitive_aliases: ["ADF"]
+
+  # --- Networking, Mesh & Security ---
+  - canonical: "Nginx"
+    category: "networking_proxy"
+    aliases: ["nginx"]
+  - canonical: "Istio"
+    category: "service_mesh"
+    aliases: ["istio"]
+  - canonical: "Envoy"
+    category: "service_mesh"
+    aliases: ["envoy", "envoy proxy"]
+  - canonical: "Networking"
+    category: "networking"
+    aliases: ["networking", "network engineering", "tcp/ip", "vpc", "load balancing"]
+  - canonical: "DNS"
+    category: "networking"
+    aliases: ["dns", "route53", "route 53", "coredns"]
+  - canonical: "SSH"
+    category: "security_access"
+    aliases: ["ssh", "openssh"]
+  - canonical: "Vault"
+    category: "secrets_security"
+    aliases: ["hashicorp vault", "vault"]
+  - canonical: "Azure Key Vault"
+    category: "secrets_security"
+    aliases: ["azure key vault", "key vault"]
+    case_sensitive_aliases: ["AKV"]
+  - canonical: "DevSecOps"
+    category: "security"
+    aliases: ["devsecops", "dev sec ops"]
+
+transferable_groups:
+  cloud_platforms: ["AWS", "Azure", "GCP", "OpenStack"]
+  managed_kubernetes: ["Kubernetes", "EKS", "AKS", "GKE"]
+  iac_tools: ["Terraform", "OpenTofu", "Pulumi", "CloudFormation"]
+  containers: ["Docker", "Podman"]
+  cicd_platforms:
+    - "GitHub Actions"
+    - "GitLab CI"
+    - "Jenkins"
+    - "Azure DevOps"
+    - "CircleCI"
+    - "Bitbucket Pipelines"
+    - "CI/CD"
+  gitops_delivery: ["ArgoCD", "Flux", "GitOps"]
+  k8s_packaging: ["Helm", "Kustomize"]
+  linux_os: ["Linux", "RHEL"]
+  shell_automation: ["Bash", "Shell Scripting"]
+  metrics_monitoring: ["Prometheus", "Grafana", "Datadog", "CloudWatch"]
+  logging_tracing: ["ELK", "Loki", "Splunk", "OpenTelemetry", "Jaeger"]
+  mesh_and_proxy: ["Istio", "Envoy", "Nginx"]
+  secrets_management: ["Vault", "Azure Key Vault"]
+  relational_databases: ["PostgreSQL", "MySQL"]
+  messaging_systems: ["Kafka", "RabbitMQ"]
+  core_networking: ["Networking", "DNS", "SSH"]

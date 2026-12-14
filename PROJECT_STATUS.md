@@ -2,7 +2,7 @@
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
 **Last Updated:** 2026-12-14  
-**Current Phase:** Phase 2 (Real Job Discovery) Complete (`main` @ `65f4610229f66b1bc17c93c972d9def8bebf157b`); ready for Phase 3 (Job Matching & Ranking)
+**Current Phase:** Phase 3 (Job Matching & Ranking) Complete (`main` @ `b72955b4a00b3c9596df0235d92980e846903b1a`); ready for Phase 5 (Application Preparation / Resume Engine)
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
 - **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
-- **Active Branch:** `main` (Phase 2 `feature/job-discovery` integrated at `65f4610229f66b1bc17c93c972d9def8bebf157b`)
+- **Active Branch:** `main` (Phase 3 `feature/job-matching` integrated at `b72955b4a00b3c9596df0235d92980e846903b1a`)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
 - **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
@@ -49,7 +49,7 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 8 test modules, `63 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 38 Phase 2 discovery/normalisation/dedup tests using mocked HTTP and in-memory SQLite)
+  - 10 test modules, `76 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 38 Phase 2 discovery/normalisation/dedup + 13 Phase 3 matching/filtering/ranking/evaluation tests using mocked HTTP and in-memory SQLite)
   - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
@@ -57,6 +57,11 @@
   - `src/normalisation/`: Entity-safe HTML stripping, `http`/`https` `source_url` validation, Indian city alias canonicalization (`Bangalore` -> `Bengaluru`, `Gurgaon`/`Noida` -> `Delhi NCR`), `WorkMode` inference, experience & salary-context-guarded INR LPA extraction, deterministic skill extraction, and role/consultancy/India-eligibility/freshness pre-filters.
   - `src/deduplication/` & `src/database/repositories/jobs.py`: SHA-256 `dedup_key` generation, `JobRepository` retaining full `job_sources` provenance and distinguishing `new`, `duplicate_source_added`, and `refreshed` listings.
   - `src/ingestion/pipeline.py` & `scripts/run_discovery.py`: `DiscoveryPipeline` with per-source/per-listing isolation and CLI (`--dry-run` verified; live run persisted `56` deduplicated India vacancies across `41` companies and `59` `job_sources` rows into gitignored `data/job_hunt.db` with `0` source errors).
+- **Phase 3 Deliverables (`feature/job-matching` merged at `b72955b4a00b3c9596df0235d92980e846903b1a`):**
+  - `config/scoring.yaml`, `config/prompts/skill_extraction.yaml`, `config/prompts/job_matching.yaml`, `config/candidate_profile.example.yaml`: configurable 7-dimension weights (`30/20/15/10/10/10/5`), proficiency weights, hard-filter gates, 62 canonical DevOps/Cloud/Platform/SRE skills, 16 transferable groups, untrusted JD/metadata XML prompt fences, and PII-free profile template.
+  - `src/database/repositories/evaluations.py`: `EvaluationRepository` persisting/querying `job_evaluations`, `job_skill_matches`, and latest-per-job ranked queries with `model_run_id` linkage.
+  - `src/matching/`: `config.py`, `taxonomy.py` (non-inflating proficiency classification and JD skill-grounding verification), `filters.py` (deterministic hard blockers, location/relocation/conflict/seniority/experience/compensation/niche gates, parenthetical city parsing, prompt-injection detection), `scoring.py` (reproducible weighted scoring where hard blockers always force `should_apply=False` and structured 6-section explanations), `ai_analyzer.py` (`sanitize_untrusted_jd`, `build_anonymized_candidate_summary`, bounded `score_delta` with `allow_inf_nan=False`, immutable hard-blocker/proficiency invariants), `profile_loader.py`, and `pipeline.py` (`MatchingPipeline` with deterministic ranking and graceful AI fallback).
+  - `scripts/run_matching.py`: CLI supporting `--dry-run`, `--profile-yaml`, `--use-ai`, and PII-free ranked summaries.
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
   - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, `Approved`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-014`).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
@@ -75,5 +80,5 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. Push `main` to `origin/main` when approved, and settle workflow weights / Gemini billing tier decisions (`TR-008`).
-2. Begin **Phase 3 (Job Matching & Ranking on `feature/job-matching`)** using `matching-specialist` in an isolated worktree outside OneDrive against `JobRepository.list_active_jobs()` and `NormalizedJob`.
+1. Populate gitignored `data/candidate_profile.yaml` & ingest the candidate's local resume PDF for live matching across the 56 active vacancies, while settling workflow weights / Gemini billing tier decisions (`TR-008`).
+2. Begin **Phase 5 (Application Preparation / Resume Engine on `feature/resume-engine`)** using `resume-specialist` in an isolated worktree outside OneDrive against `CandidateRepository`, `JobRepository`, `EvaluationRepository`, and `ResumePackageRepository`.

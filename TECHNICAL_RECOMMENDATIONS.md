@@ -43,7 +43,7 @@ This document is the persistent engineering register for pending technical recom
 | `TR-006` | Application-level OpenRouter `$2.00` budget guardrails, circuit breaker, and alerts | `src/ai/router.py`, `src/ai/pricing.py`, `src/ai/performance.py` | `Deferred` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-007` | Persist `TaskRouter` idempotency keys in SQLite across restarts | `src/ai/router.py`, `src/database/` | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-008` | Reassess workflow model assignments, retire preview/outdated IDs, and benchmark candidates | `config/model_routing.yaml`, `.env`, `tests/evaluation/` | `Under Review` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
-| `TR-009` | Deterministic candidate PII anonymization before external/free-tier LLM calls | `src/resumes/`, `src/matching/`, `src/ai/` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
+| `TR-009` | Deterministic candidate PII anonymization before external/free-tier LLM calls | `src/resumes/`, `src/matching/`, `src/ai/` | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-010` | Expose lightweight localhost Python HTTP service for n8n 2.x orchestration | `src/api/`, `workflows/n8n/` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–6 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-012` | Separate Gemini quota telemetry and record verified Gemini pricing rates | `src/database/repositories/ai_runs.py`, `config/pricing.yaml` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
@@ -195,7 +195,7 @@ This document is the persistent engineering register for pending technical recom
 - **F. Trade-offs and dependencies**
   - **Complexity:** Low.
   - **Dependencies:** Should be integrated into Phase 3 (`matching`) and Phase 5 (`resumes`) before live resume text is sent to any LLM.
-- **G. Status:** `Proposed`
+- **G. Status:** `Proposed` *(Partially implemented: matching-scope `build_anonymized_candidate_summary()` in `src/matching/ai_analyzer.py` strips `full_name`, `experiences`, skill `notes`, and contact strings before `job_matching` LLM prompts as of `b72955b4a00b3c9596df0235d92980e846903b1a`; resume tailoring/validation placeholder redaction & re-hydration in `src/resumes/` remains pending for Phase 5.)*
 
 ---
 
@@ -247,7 +247,7 @@ This document is the persistent engineering register for pending technical recom
 - **F. Trade-offs and dependencies**
   - **Complexity:** Moderate (distributed across Phases 2, 3, 5, and 8 as each module is built).
   - **Dependencies:** Canonical skill taxonomy and verified `resume_facts` population.
-- **G. Status:** `Proposed` *(Partially implemented: Phase 2 deterministic role, consultancy, India/remote location, freshness pre-filters, and deterministic skill/experience/INR LPA extraction are implemented in `src/normalisation/` and `src/ingestion/pipeline.py` at `65f4610229f66b1bc17c93c972d9def8bebf157b`; untrusted-input LLM delimiters, JD skill-grounding verification, matching hard filters, resume `source_fact_id` fact-diffs, and feedback SQL aggregates remain pending for Phases 3/5/8.)*
+- **G. Status:** `Proposed` *(Partially implemented: Phase 2 deterministic pre-filters and skill/experience/INR LPA extraction in `src/normalisation/` and `src/ingestion/pipeline.py` at `65f4610229f66b1bc17c93c972d9def8bebf157b`, plus Phase 3 deterministic hard filters, proficiency-aware base scoring, `<untrusted_job_description>`/`<untrusted_job_metadata>` fences + tag-breakout sanitization, `SkillTaxonomy` JD skill-grounding verification in `AIJobAnalyzer.extract_skills()`, bounded `score_delta`, and immutable hard blockers in `src/matching/` at `b72955b4a00b3c9596df0235d92980e846903b1a`; `resume_tailoring`/`resume_validation` `source_fact_id` fact-diffs (Phase 5) and `feedback_analysis` SQL aggregates (Phase 8) remain pending.)*
 
 ---
 

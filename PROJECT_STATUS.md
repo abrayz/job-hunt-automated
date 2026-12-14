@@ -1,8 +1,8 @@
 # PROJECT_STATUS.md
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
-**Last Updated:** 2026-12-09  
-**Current Phase:** Phase 1 + Early Phase 4 Foundation Complete (`main`); holding for Phase 2
+**Last Updated:** 2026-12-14  
+**Current Phase:** Phase 2 (Real Job Discovery) Complete (`main` @ `65f4610229f66b1bc17c93c972d9def8bebf157b`); ready for Phase 3 (Job Matching & Ranking)
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
 - **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
-- **Active Branch:** `main` (integrating `feature/foundation`, holding for Phase 2)
+- **Active Branch:** `main` (Phase 2 `feature/job-discovery` integrated at `65f4610229f66b1bc17c93c972d9def8bebf157b`)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
 - **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
@@ -49,8 +49,14 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 6 test modules, `25 passed` via `.\.venv\Scripts\pytest -v` (mocked `httpx.MockTransport`, in-memory SQLite, synthetic generated PDF)
+  - 8 test modules, `63 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 38 Phase 2 discovery/normalisation/dedup tests using mocked HTTP and in-memory SQLite)
   - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
+- **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
+  - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
+  - `src/discovery/`: `JobSourceAdapter`, `RawJobListing`, `DiscoverySourceError`, and 7 adapters (`GreenhouseAdapter`, `LeverAdapter`, `AshbyAdapter`, `RemotiveAdapter`, `HimalayasAdapter`, `SmartRecruitersAdapter`, `WorkableAdapter`) with explicit no-bypass abort on HTTP `401`/`403` and `rate_limit` classification on `429`.
+  - `src/normalisation/`: Entity-safe HTML stripping, `http`/`https` `source_url` validation, Indian city alias canonicalization (`Bangalore` -> `Bengaluru`, `Gurgaon`/`Noida` -> `Delhi NCR`), `WorkMode` inference, experience & salary-context-guarded INR LPA extraction, deterministic skill extraction, and role/consultancy/India-eligibility/freshness pre-filters.
+  - `src/deduplication/` & `src/database/repositories/jobs.py`: SHA-256 `dedup_key` generation, `JobRepository` retaining full `job_sources` provenance and distinguishing `new`, `duplicate_source_added`, and `refreshed` listings.
+  - `src/ingestion/pipeline.py` & `scripts/run_discovery.py`: `DiscoveryPipeline` with per-source/per-listing isolation and CLI (`--dry-run` verified; live run persisted `56` deduplicated India vacancies across `41` companies and `59` `job_sources` rows into gitignored `data/job_hunt.db` with `0` source errors).
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
   - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, `Approved`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-014`).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
@@ -69,5 +75,5 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. Push `main` to `origin/main` when approved, and finalize task model IDs in local `.env`.
-2. Begin **Phase 2 (Job Discovery on `feature/job-discovery`)** and/or **Phase 3 (Matching & Ranking on `feature/job-matching`)** using the specialist agents in isolated worktrees outside OneDrive against the shared contracts and SQLite schema.
+1. Push `main` to `origin/main` when approved, and settle workflow weights / Gemini billing tier decisions (`TR-008`).
+2. Begin **Phase 3 (Job Matching & Ranking on `feature/job-matching`)** using `matching-specialist` in an isolated worktree outside OneDrive against `JobRepository.list_active_jobs()` and `NormalizedJob`.

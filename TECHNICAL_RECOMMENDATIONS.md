@@ -45,10 +45,13 @@ This document is the persistent engineering register for pending technical recom
 | `TR-008` | Reassess workflow model assignments, retire preview/outdated IDs, and benchmark candidates | `config/model_routing.yaml`, `.env`, `tests/evaluation/` | `Under Review` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-009` | Deterministic candidate PII anonymization before external/free-tier LLM calls | `src/resumes/`, `src/matching/`, `src/ai/` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-010` | Expose lightweight localhost Python HTTP service for n8n 2.x orchestration | `src/api/`, `workflows/n8n/` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
-| `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–6 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
+| `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–6 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-012` | Separate Gemini quota telemetry and record verified Gemini pricing rates | `src/database/repositories/ai_runs.py`, `config/pricing.yaml` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-013` | Operationalize isolated specialist Git worktrees and SQLite WAL safety outside OneDrive | Development workflow, `scripts/`, `data/` | `Proposed` | Yes | `0f7016c71ba8350546f96f703a02ad29100420e3` |
 | `TR-014` | Add `.gitattributes` to normalize LF/CRLF line endings | Repository root | `Proposed` | No | `0f7016c71ba8350546f96f703a02ad29100420e3` |
+| `TR-016` | Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters | `src/discovery/`, `config/discovery.yaml` | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
+| `TR-017` | Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion | Phase 6 / Phase 8 (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
+| `TR-018` | Add Telegram Bot channel for human approval queue and daily shortlisted digest | Phase 6 (`workflows/n8n/`, `src/applications/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 
 ---
 
@@ -244,7 +247,7 @@ This document is the persistent engineering register for pending technical recom
 - **F. Trade-offs and dependencies**
   - **Complexity:** Moderate (distributed across Phases 2, 3, 5, and 8 as each module is built).
   - **Dependencies:** Canonical skill taxonomy and verified `resume_facts` population.
-- **G. Status:** `Proposed`
+- **G. Status:** `Proposed` *(Partially implemented: Phase 2 deterministic role, consultancy, India/remote location, freshness pre-filters, and deterministic skill/experience/INR LPA extraction are implemented in `src/normalisation/` and `src/ingestion/pipeline.py` at `65f4610229f66b1bc17c93c972d9def8bebf157b`; untrusted-input LLM delimiters, JD skill-grounding verification, matching hard filters, resume `source_fact_id` fact-diffs, and feedback SQL aggregates remain pending for Phases 3/5/8.)*
 
 ---
 
@@ -312,6 +315,69 @@ This document is the persistent engineering register for pending technical recom
   - Eliminates line-ending warnings and spurious whitespace diffs across Windows, n8n/Docker, and CI.
 - **F. Trade-offs and dependencies**
   - **Complexity:** Trivial (one small config file + optional `git add --renormalize .`).
+- **G. Status:** `Proposed`
+
+---
+
+### TR-016: Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API Adapters
+- **A. Recommendation identification**
+  - **ID:** `TR-016`
+  - **Title:** Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters
+  - **Subsystem / Workflow:** Job Discovery (`src/discovery/`, `config/discovery.yaml`, `.env.example`)
+  - **Date identified:** 2026-12-14
+- **B. Original finding**
+  - Current Phase 2 adapters cover `Greenhouse`, `Lever`, `Ashby`, `SmartRecruiters`, `Workable`, `Himalayas`, and `Remotive`. Research across Indian tech communities (`r/developersIndia`, GitHub ATS crawlers) shows major Indian GCCs and MNCs (e.g., NVIDIA, Walmart Global Tech, Adobe, PayPal) predominantly host career portals on Workday (`*.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs`), while Adzuna provides an official free India (`in`) search API for broad local board coverage.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
+  - **Files / References:** `src/discovery/__init__.py`; `config/discovery.yaml`
+- **D. Proposed improvement**
+  - Implement `WorkdayAdapter` (public `POST /wday/cxs/{tenant}/{site}/jobs` endpoint with India location facet support) and `AdzunaIndiaAdapter` (using optional `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` from `.env`) behind `JobSourceAdapter`.
+- **E. Expected benefits**
+  - Broader coverage of Indian GCCs and domestic India openings without brittle HTML scraping.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low-to-moderate; Adzuna requires registering free developer keys in `.env`, and Workday tenant/site tuples must be verified per target employer.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-017: Implement ToS-Compliant n8n Gmail Job-Alert and Recruiter-Reply Outcome Ingestion
+- **A. Recommendation identification**
+  - **ID:** `TR-017`
+  - **Title:** Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion
+  - **Subsystem / Workflow:** Orchestration & Application Tracking (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`)
+  - **Date identified:** 2026-12-14
+- **B. Original finding**
+  - High-signal Indian portals (Naukri, LinkedIn, Instahyre, Wellfound) enforce auth walls, CAPTCHAs, or strict anti-scraping ToS rules (`r/developersIndia`, `r/n8n` consensus confirms direct LinkedIn/Naukri scraping risks bans and breaks frequently). However, all four platforms send structured job-alert emails, and recruiter replies arrive in the same inbox.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
+  - **Files / References:** `src/database/migrations/sql/0001_initial_schema.sql` (`job_sources`, `application_events`, `application_feedback`); `AGENTS.md` (Section 3.4)
+- **D. Proposed improvement**
+  - Add an n8n Gmail Trigger workflow (watching a dedicated `Job Alerts` label) that forwards alert payloads to Python (`TR-010`) for parsing, normalisation, and deduplication against `JobRepository`, plus a recruiter-reply watcher updating `application_events` and `application_feedback`.
+- **E. Expected benefits**
+  - Captures LinkedIn, Naukri, Instahyre, and Wellfound vacancies legitimately with zero scraping or ban risk, and closes the employer-outcome feedback loop.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate; depends on `TR-010` (localhost HTTP API), Gmail OAuth credentials in n8n, and Phase 6 workflow implementation.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-018: Add Telegram Bot Channel for Human Approval Queue and Daily Shortlisted Digest
+- **A. Recommendation identification**
+  - **ID:** `TR-018`
+  - **Title:** Add Telegram Bot channel for human approval queue and daily shortlisted digest
+  - **Subsystem / Workflow:** Human Approval & Notifications (`workflows/n8n/`, `src/applications/`)
+  - **Date identified:** 2026-12-14
+- **B. Original finding**
+  - Handover 3.0 requires an explicit human approval queue before any application submission while avoiding premature web dashboards. Across `r/n8n` job-automation implementations, a Telegram Bot connected to n8n is the fastest low-friction approval/notification interface.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
+  - **Files / References:** `src/database/migrations/sql/0001_initial_schema.sql` (`application_packages`, `applications`); `Handover 3.0.txt` Section 1 & 10.5
+- **D. Proposed improvement**
+  - Add an n8n Telegram notification + inline-approval workflow in Phase 6 presenting match score, identified gaps, tailored resume summary, and direct apply link, updating `application_packages.approval_status` only upon explicit user approval.
+- **E. Expected benefits**
+  - Fast mobile/desktop human review without building custom frontend UI prematurely.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low; depends on Phases 3 & 5 outputs, `TR-010` HTTP API, and optional Telegram Bot token in n8n credentials.
 - **G. Status:** `Proposed`
 
 ---

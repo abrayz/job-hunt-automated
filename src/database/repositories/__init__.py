@@ -2,6 +2,7 @@
 
 from database.repositories.ai_runs import AIRunRepository
 from database.repositories.candidates import CandidateRepository
+from database.repositories.evaluations import EvaluationRepository
 from database.repositories.jobs import JobRepository
 
-__all__ = ["AIRunRepository", "CandidateRepository", "JobRepository"]
+__all__ = ["AIRunRepository", "CandidateRepository", "EvaluationRepository", "JobRepository"]

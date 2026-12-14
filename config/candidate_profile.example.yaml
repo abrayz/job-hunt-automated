@@ -1,0 +1,94 @@
+# Clean, PII-free template for candidate profile configuration.
+# Copy to data/candidate_profile.yaml (gitignored) and populate verified facts from your master resume.
+# Never commit personal contact details, real resume data, or private employer records to Git.
+
+id: "candidate_default"
+current_designation: "DevOps Engineer"
+total_experience_years: 3.5
+notice_period_days: 30
+target_roles:
+  - "DevOps Engineer"
+  - "Site Reliability Engineer"
+  - "Platform Engineer"
+  - "Cloud Engineer"
+preferred_locations:
+  - "Bengaluru"
+  - "Hyderabad"
+  - "Pune"
+  - "Remote"
+work_mode_preferences:
+  - "remote"
+  - "hybrid"
+relocation_willing: true
+min_compensation_inr_lpa: 18.0
+
+skills:
+  - name: "AWS"
+    proficiency: "production"
+    years_used: 3.0
+    verified: true
+    notes: "Production EKS, VPC, IAM, and S3 workloads"
+  - name: "Kubernetes"
+    proficiency: "production"
+    years_used: 2.5
+    verified: true
+    notes: "Production cluster operations and Helm deployments"
+  - name: "Docker"
+    proficiency: "production"
+    years_used: 3.5
+    verified: true
+    notes: "Container builds and multi-stage optimization"
+  - name: "Terraform"
+    proficiency: "practical"
+    years_used: 2.0
+    verified: true
+    notes: "Reusable IaC modules for staging and production environments"
+  - name: "Linux"
+    proficiency: "production"
+    years_used: 3.5
+    verified: true
+    notes: "System administration, troubleshooting, and shell automation"
+  - name: "GitHub Actions"
+    proficiency: "production"
+    years_used: 2.5
+    verified: true
+    notes: "CI/CD build, test, and container deployment workflows"
+  - name: "Python"
+    proficiency: "practical"
+    years_used: 2.0
+    verified: true
+    notes: "Automation scripts and operational tooling"
+  - name: "Prometheus"
+    proficiency: "practical"
+    years_used: 2.0
+    verified: true
+    notes: "Metrics alerting and dashboarding with Grafana"
+  - name: "ArgoCD"
+    proficiency: "limited_exposure"
+    years_used: 0.5
+    verified: true
+    notes: "Hands-on sandbox and staging GitOps rollouts; not primary production owner"
+  - name: "OpenTelemetry"
+    proficiency: "learning"
+    years_used: 0.2
+    verified: true
+    notes: "Ongoing self-study and local lab instrumentation"
+
+experiences:
+  - employer: "Example Cloud Services Pvt Ltd"
+    title: "DevOps Engineer"
+    start_date: "2023-06"
+    end_date: null
+    is_current: true
+    summary: "Managed Kubernetes clusters, AWS infrastructure, and CI/CD pipelines."
+    verified_achievements:
+      - "Reduced CI/CD deployment lead time through automated GitHub Actions workflows."
+      - "Standardized Terraform modules across non-production and production AWS accounts."
+  - employer: "Example Systems India Ltd"
+    title: "Junior Cloud & Linux Engineer"
+    start_date: "2022-01"
+    end_date: "2023-05"
+    is_current: false
+    summary: "Supported Linux servers, Dockerized workloads, and monitoring dashboards."
+    verified_achievements:
+      - "Automated routine Linux health checks and log rotation tasks using Bash and Python."

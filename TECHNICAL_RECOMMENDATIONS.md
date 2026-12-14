@@ -43,13 +43,12 @@ This document is the persistent engineering register for pending technical recom
 | `TR-006` | Application-level OpenRouter `$2.00` budget guardrails, circuit breaker, and alerts | `src/ai/router.py`, `src/ai/pricing.py`, `src/ai/performance.py` | `Deferred` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-007` | Persist `TaskRouter` idempotency keys in SQLite across restarts | `src/ai/router.py`, `src/database/` | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-008` | Reassess workflow model assignments, retire preview/outdated IDs, and benchmark candidates | `config/model_routing.yaml`, `.env`, `tests/evaluation/` | `Under Review` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
-| `TR-009` | Deterministic candidate PII anonymization before external/free-tier LLM calls | `src/resumes/`, `src/matching/`, `src/ai/` | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-010` | Expose lightweight localhost Python HTTP service for n8n 2.x orchestration | `src/api/`, `workflows/n8n/` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
-| `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–6 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
+| `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–8 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-012` | Separate Gemini quota telemetry and record verified Gemini pricing rates | `src/database/repositories/ai_runs.py`, `config/pricing.yaml` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-013` | Operationalize isolated specialist Git worktrees and SQLite WAL safety outside OneDrive | Development workflow, `scripts/`, `data/` | `Proposed` | Yes | `0f7016c71ba8350546f96f703a02ad29100420e3` |
 | `TR-014` | Add `.gitattributes` to normalize LF/CRLF line endings | Repository root | `Proposed` | No | `0f7016c71ba8350546f96f703a02ad29100420e3` |
-| `TR-016` | Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters | `src/discovery/`, `config/discovery.yaml` | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
+| `TR-016` | Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters | `src/discovery/`, `config/discovery.yaml` | `Approved` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 | `TR-017` | Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion | Phase 6 / Phase 8 (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 | `TR-018` | Add Telegram Bot channel for human approval queue and daily shortlisted digest | Phase 6 (`workflows/n8n/`, `src/applications/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 
@@ -176,29 +175,6 @@ This document is the persistent engineering register for pending technical recom
 
 ---
 
-### TR-009: Deterministic Candidate PII Anonymization Before External or Free-Tier LLM Calls
-- **A. Recommendation identification**
-  - **ID:** `TR-009`
-  - **Title:** Deterministic candidate PII anonymization before external or free-tier LLM calls
-  - **Subsystem / Workflow:** Resume Ingestion, Matching, Tailoring & AI Security (`src/resumes/`, `src/matching/`, `src/ai/`)
-  - **Date identified:** 2026-12-09
-- **B. Original finding**
-  - `src/resumes/ingest.py` stores raw PDF text in SQLite, and no PII-stripping/redaction layer exists yet before assembling prompts for `job_matching`, `resume_tailoring`, or `resume_validation`. Google AI Studio Free Tier terms allow prompts and responses to be reviewed and used for product improvement, and Handover 3.0 Section 17 explicitly requires not exposing personal data unnecessarily to external models.
-- **C. Evidence and repository baseline**
-  - **Baseline commit:** `cc83a03fd46e3bdde8fce760534f36be1fb25af8` (2026-12-09 21:12:20 +0530)
-  - **Files / References:** `src/resumes/ingest.py` (`ingest_resume_file`); `src/core/contracts.py` (`CandidateProfile`); `Handover 3.0.txt` Section 17; Google AI Studio Free Tier documentation.
-- **D. Proposed improvement**
-  - Build a deterministic PII sanitizer / placeholder mapper in Python that strips contact details (full name, phone, email, street address, LinkedIn/GitHub URLs, exact current compensation) and replaces them with reversible tokens (e.g., `[CANDIDATE_NAME]`, `[EMAIL]`) before any LLM prompt is sent, re-hydrating contact headers locally only when rendering the final application document.
-- **E. Expected benefits**
-  - Protects candidate privacy regardless of whether a task runs on Gemini Free Tier, paid Gemini, or OpenRouter providers.
-  - Zero impact on matching or tailoring quality because contact strings carry no technical matching signal.
-- **F. Trade-offs and dependencies**
-  - **Complexity:** Low.
-  - **Dependencies:** Should be integrated into Phase 3 (`matching`) and Phase 5 (`resumes`) before live resume text is sent to any LLM.
-- **G. Status:** `Proposed` *(Partially implemented: matching-scope `build_anonymized_candidate_summary()` in `src/matching/ai_analyzer.py` strips `full_name`, `experiences`, skill `notes`, and contact strings before `job_matching` LLM prompts as of `b72955b4a00b3c9596df0235d92980e846903b1a`; resume tailoring/validation placeholder redaction & re-hydration in `src/resumes/` remains pending for Phase 5.)*
-
----
-
 ### TR-010: Expose a Lightweight Localhost Python HTTP Service for n8n 2.x Orchestration
 - **A. Recommendation identification**
   - **ID:** `TR-010`
@@ -247,7 +223,7 @@ This document is the persistent engineering register for pending technical recom
 - **F. Trade-offs and dependencies**
   - **Complexity:** Moderate (distributed across Phases 2, 3, 5, and 8 as each module is built).
   - **Dependencies:** Canonical skill taxonomy and verified `resume_facts` population.
-- **G. Status:** `Proposed` *(Partially implemented: Phase 2 deterministic pre-filters and skill/experience/INR LPA extraction in `src/normalisation/` and `src/ingestion/pipeline.py` at `65f4610229f66b1bc17c93c972d9def8bebf157b`, plus Phase 3 deterministic hard filters, proficiency-aware base scoring, `<untrusted_job_description>`/`<untrusted_job_metadata>` fences + tag-breakout sanitization, `SkillTaxonomy` JD skill-grounding verification in `AIJobAnalyzer.extract_skills()`, bounded `score_delta`, and immutable hard blockers in `src/matching/` at `b72955b4a00b3c9596df0235d92980e846903b1a`; `resume_tailoring`/`resume_validation` `source_fact_id` fact-diffs (Phase 5) and `feedback_analysis` SQL aggregates (Phase 8) remain pending.)*
+- **G. Status:** `Proposed` *(Partially implemented: Phase 2 deterministic pre-filters and skill/experience/INR LPA extraction in `src/normalisation/` and `src/ingestion/pipeline.py` at `65f4610229f66b1bc17c93c972d9def8bebf157b`; Phase 3 deterministic hard filters, proficiency-aware base scoring, `<untrusted_job_description>`/`<untrusted_job_metadata>` fences + tag-breakout sanitization, `SkillTaxonomy` JD skill-grounding verification in `AIJobAnalyzer.extract_skills()`, bounded `score_delta`, and immutable hard blockers in `src/matching/` at `b72955b4a00b3c9596df0235d92980e846903b1a`; Phase 5 `VerifiedFact` `source_fact_id` grounding, deterministic employer/date/metric/proficiency-inflation/unverified-skill checks, cover-letter factual validation, and immutable deterministic failure gate in `src/resumes/` at `bffa5e224af12a238f2945bd580ccc82f14fa66d`. Remaining pending: `feedback_analysis` descriptive SQL aggregates ahead of LLM recommendations in Phase 8.)*
 
 ---
 
@@ -315,27 +291,6 @@ This document is the persistent engineering register for pending technical recom
   - Eliminates line-ending warnings and spurious whitespace diffs across Windows, n8n/Docker, and CI.
 - **F. Trade-offs and dependencies**
   - **Complexity:** Trivial (one small config file + optional `git add --renormalize .`).
-- **G. Status:** `Proposed`
-
----
-
-### TR-016: Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API Adapters
-- **A. Recommendation identification**
-  - **ID:** `TR-016`
-  - **Title:** Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters
-  - **Subsystem / Workflow:** Job Discovery (`src/discovery/`, `config/discovery.yaml`, `.env.example`)
-  - **Date identified:** 2026-12-14
-- **B. Original finding**
-  - Current Phase 2 adapters cover `Greenhouse`, `Lever`, `Ashby`, `SmartRecruiters`, `Workable`, `Himalayas`, and `Remotive`. Research across Indian tech communities (`r/developersIndia`, GitHub ATS crawlers) shows major Indian GCCs and MNCs (e.g., NVIDIA, Walmart Global Tech, Adobe, PayPal) predominantly host career portals on Workday (`*.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs`), while Adzuna provides an official free India (`in`) search API for broad local board coverage.
-- **C. Evidence and repository baseline**
-  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
-  - **Files / References:** `src/discovery/__init__.py`; `config/discovery.yaml`
-- **D. Proposed improvement**
-  - Implement `WorkdayAdapter` (public `POST /wday/cxs/{tenant}/{site}/jobs` endpoint with India location facet support) and `AdzunaIndiaAdapter` (using optional `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` from `.env`) behind `JobSourceAdapter`.
-- **E. Expected benefits**
-  - Broader coverage of Indian GCCs and domestic India openings without brittle HTML scraping.
-- **F. Trade-offs and dependencies**
-  - **Complexity:** Low-to-moderate; Adzuna requires registering free developer keys in `.env`, and Workday tenant/site tuples must be verified per target employer.
 - **G. Status:** `Proposed`
 
 ---
@@ -445,7 +400,24 @@ This document is the persistent engineering register for pending technical recom
 
 ## 5. Approved but Unimplemented Recommendations (`Approved`)
 
-*No recommendations are currently approved for implementation.*
+### TR-016: Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API Adapters
+- **A. Recommendation identification**
+  - **ID:** `TR-016`
+  - **Title:** Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters
+  - **Subsystem / Workflow:** Job Discovery (`src/discovery/`, `config/discovery.yaml`, `.env.example`)
+  - **Date identified:** 2026-12-14
+- **B. Original finding**
+  - Current Phase 2 adapters cover `Greenhouse`, `Lever`, `Ashby`, `SmartRecruiters`, `Workable`, `Himalayas`, and `Remotive`. Research across Indian tech communities (`r/developersIndia`, GitHub ATS crawlers) shows major Indian GCCs and MNCs (e.g., NVIDIA, Walmart Global Tech, Adobe, PayPal) predominantly host career portals on Workday (`*.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs`), while Adzuna provides an official free India (`in`) search API for broad local board coverage.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
+  - **Files / References:** `src/discovery/__init__.py`; `config/discovery.yaml`
+- **D. Proposed improvement**
+  - Implement `WorkdayAdapter` (public `POST /wday/cxs/{tenant}/{site}/jobs` endpoint with India location facet support) and `AdzunaIndiaAdapter` (using optional `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` from `.env`) behind `JobSourceAdapter`.
+- **E. Expected benefits**
+  - Broader coverage of Indian GCCs and domestic India openings without brittle HTML scraping.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low-to-moderate; Adzuna requires registering free developer keys in `.env`, and Workday tenant/site tuples must be verified per target employer.
+- **G. Status:** `Approved` *(Approved by user on 2026-12-15 for immediate implementation on `feature/job-discovery` alongside expanded verified ATS boards prior to Phase 6.)*
 
 ---
 

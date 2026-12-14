@@ -1,0 +1,241 @@
+# Discovery configuration for India DevOps, Cloud, Platform Engineering, and SRE roles.
+# Only permitted public ATS endpoints and public job-board APIs are configured here.
+
+target_role_keywords:
+  - "devops"
+  - "cloud"
+  - "platform"
+  - "sre"
+  - "site reliability"
+  - "kubernetes"
+  - "infrastructure"
+  - "ci/cd"
+  - "cicd"
+  - "production engineer"
+  - "release engineer"
+  - "devsecops"
+  - "cloudops"
+  - "systems engineer"
+  - "reliability engineer"
+
+exclude_title_keywords:
+  - "sales"
+  - "recruiter"
+  - "talent acquisition"
+  - "hr"
+  - "human resources"
+  - "marketing"
+  - "finance"
+  - "intern"
+  - "internship"
+  - "account executive"
+  - "business development"
+  - "legal"
+  - "counsel"
+  - "payroll"
+  - "customer support"
+
+exclude_company_keywords:
+  - "staffing"
+  - "manpower"
+  - "recruitment agency"
+  - "placement services"
+  - "consultancy services"
+
+india_location_keywords:
+  - "india"
+  - "bengaluru"
+  - "bangalore"
+  - "hyderabad"
+  - "pune"
+  - "mumbai"
+  - "delhi"
+  - "delhi ncr"
+  - "gurgaon"
+  - "gurugram"
+  - "noida"
+  - "chennai"
+  - "kolkata"
+  - "ahmedabad"
+  - "kochi"
+  - "thiruvananthapuram"
+  - "remote"
+
+freshness:
+  default_recent_hours: 24
+  max_age_hours: 168
+
+http:
+  timeout_seconds: 15.0
+  user_agent: "job-hunt-automated/0.1 (permitted-public-ats-discovery)"
+
+sources:
+  # --- Public Remote Job APIs (India-scoped) ---
+  - name: "himalayas_india_devops"
+    adapter: "himalayas"
+    enabled: true
+    query: "devops"
+    country: "India"
+    timeout_seconds: 15.0
+
+  - name: "himalayas_india_sre"
+    adapter: "himalayas"
+    enabled: true
+    query: "sre"
+    country: "India"
+    timeout_seconds: 15.0
+
+  - name: "himalayas_india_kubernetes"
+    adapter: "himalayas"
+    enabled: true
+    query: "kubernetes"
+    country: "India"
+    timeout_seconds: 15.0
+
+  - name: "remotive_devops"
+    adapter: "remotive"
+    enabled: true
+    category: "devops-sysadmin"
+    timeout_seconds: 15.0
+
+  # --- Verified India-Hiring Greenhouse Boards ---
+  - name: "greenhouse_okta"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "okta"
+    company_name: "Okta"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_databricks"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "databricks"
+    company_name: "Databricks"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_zscaler"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "zscaler"
+    company_name: "Zscaler"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_gitlab"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "gitlab"
+    company_name: "GitLab"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_stripe"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "stripe"
+    company_name: "Stripe"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_coinbase"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "coinbase"
+    company_name: "Coinbase"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_mongodb"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "mongodb"
+    company_name: "MongoDB"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_elastic"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "elastic"
+    company_name: "Elastic"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_airbnb"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "airbnb"
+    company_name: "Airbnb"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_rubrik"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "rubrik"
+    company_name: "Rubrik"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_grafana"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "grafanalabs"
+    company_name: "Grafana Labs"
+    ats_platform: "greenhouse"
+
+  # --- Verified India-Hiring Lever Boards ---
+  - name: "lever_zeta"
+    adapter: "lever"
+    enabled: true
+    company_slug: "zeta"
+    company_name: "Zeta"
+    ats_platform: "lever"
+
+  - name: "lever_paytm"
+    adapter: "lever"
+    enabled: true
+    company_slug: "paytm"
+    company_name: "Paytm"
+    ats_platform: "lever"
+
+  - name: "lever_hevodata"
+    adapter: "lever"
+    enabled: true
+    company_slug: "hevodata"
+    company_name: "Hevo Data"
+    ats_platform: "lever"
+
+  # --- Verified India-Hiring Ashby Boards ---
+  - name: "ashby_supabase"
+    adapter: "ashby"
+    enabled: true
+    board_name: "supabase"
+    company_name: "Supabase"
+    ats_platform: "ashby"
+
+  - name: "ashby_clickhouse"
+    adapter: "ashby"
+    enabled: true
+    board_name: "clickhouse"
+    company_name: "ClickHouse"
+    ats_platform: "ashby"
+
+  # --- Verified India-Hiring SmartRecruiters Boards ---
+  - name: "smartrecruiters_bosch"
+    adapter: "smartrecruiters"
+    enabled: true
+    company_id: "BoschGroup"
+    query: "DevOps"
+    country: "in"
+    company_name: "Bosch Group"
+    ats_platform: "smartrecruiters"
+
+  - name: "smartrecruiters_experian"
+    adapter: "smartrecruiters"
+    enabled: true
+    company_id: "Experian"
+    query: "DevOps"
+    country: "in"
+    company_name: "Experian"
+    ats_platform: "smartrecruiters"
+
+  # --- Workable Template (disabled until target subdomain is verified) ---
+  - name: "workable_example"
+    adapter: "workable"
+    enabled: false
+    subdomain: "example-cloud"
+    company_name: "Example Cloud"
+    ats_platform: "workable"

@@ -10,8 +10,8 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from core.timestamps import parse_utc_timestamp
 from discovery.base import DiscoverySourceError, JobSourceAdapter, RawJobListing
-from normalisation.normalizer import parse_utc_timestamp
 
 logger = logging.getLogger("job_hunt.discovery.workday")
 

@@ -7,8 +7,8 @@ from typing import Any
 
 import httpx
 
+from core.timestamps import parse_utc_timestamp
 from discovery.base import DiscoverySourceError, JobSourceAdapter, RawJobListing
-from normalisation.normalizer import parse_utc_timestamp
 
 
 class GreenhouseAdapter(JobSourceAdapter):

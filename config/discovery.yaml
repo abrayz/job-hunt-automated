@@ -64,6 +64,7 @@ india_location_keywords:
 freshness:
   default_recent_hours: 24
   max_age_hours: 168
+  ats_max_age_hours: 336
 
 http:
   timeout_seconds: 15.0
@@ -92,53 +93,54 @@ sources:
     country: "India"
     timeout_seconds: 15.0
 
+  - name: "himalayas_india_cloud"
+    adapter: "himalayas"
+    enabled: true
+    query: "cloud"
+    country: "India"
+    timeout_seconds: 15.0
+
+  - name: "himalayas_india_platform"
+    adapter: "himalayas"
+    enabled: true
+    query: "platform"
+    country: "India"
+    timeout_seconds: 15.0
+
   - name: "remotive_devops"
     adapter: "remotive"
     enabled: true
     category: "devops-sysadmin"
     timeout_seconds: 15.0
 
-  # --- Verified India-Hiring Greenhouse Boards ---
+  # --- Optional Adzuna India API (skips cleanly if ADZUNA_APP_ID / ADZUNA_APP_KEY unset) ---
+  - name: "adzuna_india_devops"
+    adapter: "adzuna"
+    enabled: true
+    query: "devops"
+    max_days_old: 7
+    timeout_seconds: 15.0
+
+  - name: "adzuna_india_sre"
+    adapter: "adzuna"
+    enabled: true
+    query: "sre"
+    max_days_old: 7
+    timeout_seconds: 15.0
+
+  - name: "adzuna_india_kubernetes"
+    adapter: "adzuna"
+    enabled: true
+    query: "kubernetes"
+    max_days_old: 7
+    timeout_seconds: 15.0
+
+  # --- Live-Verified India-Hiring Greenhouse Boards ---
   - name: "greenhouse_okta"
     adapter: "greenhouse"
     enabled: true
     board_token: "okta"
     company_name: "Okta"
-    ats_platform: "greenhouse"
-
-  - name: "greenhouse_databricks"
-    adapter: "greenhouse"
-    enabled: true
-    board_token: "databricks"
-    company_name: "Databricks"
-    ats_platform: "greenhouse"
-
-  - name: "greenhouse_zscaler"
-    adapter: "greenhouse"
-    enabled: true
-    board_token: "zscaler"
-    company_name: "Zscaler"
-    ats_platform: "greenhouse"
-
-  - name: "greenhouse_gitlab"
-    adapter: "greenhouse"
-    enabled: true
-    board_token: "gitlab"
-    company_name: "GitLab"
-    ats_platform: "greenhouse"
-
-  - name: "greenhouse_stripe"
-    adapter: "greenhouse"
-    enabled: true
-    board_token: "stripe"
-    company_name: "Stripe"
-    ats_platform: "greenhouse"
-
-  - name: "greenhouse_coinbase"
-    adapter: "greenhouse"
-    enabled: true
-    board_token: "coinbase"
-    company_name: "Coinbase"
     ats_platform: "greenhouse"
 
   - name: "greenhouse_mongodb"
@@ -148,18 +150,32 @@ sources:
     company_name: "MongoDB"
     ats_platform: "greenhouse"
 
-  - name: "greenhouse_elastic"
+  - name: "greenhouse_zscaler"
     adapter: "greenhouse"
     enabled: true
-    board_token: "elastic"
-    company_name: "Elastic"
+    board_token: "zscaler"
+    company_name: "Zscaler"
     ats_platform: "greenhouse"
 
-  - name: "greenhouse_airbnb"
+  - name: "greenhouse_purestorage"
     adapter: "greenhouse"
     enabled: true
-    board_token: "airbnb"
-    company_name: "Airbnb"
+    board_token: "purestorage"
+    company_name: "Pure Storage"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_stripe"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "stripe"
+    company_name: "Stripe"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_databricks"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "databricks"
+    company_name: "Databricks"
     ats_platform: "greenhouse"
 
   - name: "greenhouse_rubrik"
@@ -169,6 +185,146 @@ sources:
     company_name: "Rubrik"
     ats_platform: "greenhouse"
 
+  - name: "greenhouse_highradius"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "highradius"
+    company_name: "HighRadius"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_celonis"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "celonis"
+    company_name: "Celonis"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_fivetran"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "fivetran"
+    company_name: "Fivetran"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_netskope"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "netskope"
+    company_name: "Netskope"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_gitlab"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "gitlab"
+    company_name: "GitLab"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_elastic"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "elastic"
+    company_name: "Elastic"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_twilio"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "twilio"
+    company_name: "Twilio"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_jfrog"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "jfrog"
+    company_name: "JFrog"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_groww"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "groww"
+    company_name: "Groww"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_newrelic"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "newrelic"
+    company_name: "New Relic"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_datadog"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "datadog"
+    company_name: "Datadog"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_coinbase"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "coinbase"
+    company_name: "Coinbase"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_airbnb"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "airbnb"
+    company_name: "Airbnb"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_druva"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "druva"
+    company_name: "Druva"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_starburst"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "starburst"
+    company_name: "Starburst"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_yugabyte"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "yugabyte"
+    company_name: "Yugabyte"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_chainguard"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "chainguard"
+    company_name: "Chainguard"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_launchdarkly"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "launchdarkly"
+    company_name: "LaunchDarkly"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_fastly"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "fastly"
+    company_name: "Fastly"
+    ats_platform: "greenhouse"
+
+  - name: "greenhouse_canonical"
+    adapter: "greenhouse"
+    enabled: true
+    board_token: "canonical"
+    company_name: "Canonical"
+    ats_platform: "greenhouse"
+
   - name: "greenhouse_grafana"
     adapter: "greenhouse"
     enabled: true
@@ -176,19 +332,26 @@ sources:
     company_name: "Grafana Labs"
     ats_platform: "greenhouse"
 
-  # --- Verified India-Hiring Lever Boards ---
-  - name: "lever_zeta"
-    adapter: "lever"
+  - name: "greenhouse_cloudflare"
+    adapter: "greenhouse"
     enabled: true
-    company_slug: "zeta"
-    company_name: "Zeta"
-    ats_platform: "lever"
+    board_token: "cloudflare"
+    company_name: "Cloudflare"
+    ats_platform: "greenhouse"
 
+  # --- Live-Verified India-Hiring Lever Boards ---
   - name: "lever_paytm"
     adapter: "lever"
     enabled: true
     company_slug: "paytm"
     company_name: "Paytm"
+    ats_platform: "lever"
+
+  - name: "lever_meesho"
+    adapter: "lever"
+    enabled: true
+    company_slug: "meesho"
+    company_name: "Meesho"
     ats_platform: "lever"
 
   - name: "lever_hevodata"
@@ -198,12 +361,61 @@ sources:
     company_name: "Hevo Data"
     ats_platform: "lever"
 
-  # --- Verified India-Hiring Ashby Boards ---
-  - name: "ashby_supabase"
+  - name: "lever_zeta"
+    adapter: "lever"
+    enabled: true
+    company_slug: "zeta"
+    company_name: "Zeta"
+    ats_platform: "lever"
+
+  - name: "lever_mindtickle"
+    adapter: "lever"
+    enabled: true
+    company_slug: "mindtickle"
+    company_name: "Mindtickle"
+    ats_platform: "lever"
+
+  - name: "lever_cred"
+    adapter: "lever"
+    enabled: true
+    company_slug: "cred"
+    company_name: "CRED"
+    ats_platform: "lever"
+
+  - name: "lever_coupa"
+    adapter: "lever"
+    enabled: true
+    company_slug: "coupa"
+    company_name: "Coupa"
+    ats_platform: "lever"
+
+  # --- Live-Verified India-Hiring / Remote-Eligible Ashby Boards ---
+  - name: "ashby_sarvam"
     adapter: "ashby"
     enabled: true
-    board_name: "supabase"
-    company_name: "Supabase"
+    board_name: "sarvam"
+    company_name: "Sarvam AI"
+    ats_platform: "ashby"
+
+  - name: "ashby_openai"
+    adapter: "ashby"
+    enabled: true
+    board_name: "openai"
+    company_name: "OpenAI"
+    ats_platform: "ashby"
+
+  - name: "ashby_composio"
+    adapter: "ashby"
+    enabled: true
+    board_name: "composio"
+    company_name: "Composio"
+    ats_platform: "ashby"
+
+  - name: "ashby_atlan"
+    adapter: "ashby"
+    enabled: true
+    board_name: "atlan"
+    company_name: "Atlan"
     ats_platform: "ashby"
 
   - name: "ashby_clickhouse"
@@ -213,7 +425,42 @@ sources:
     company_name: "ClickHouse"
     ats_platform: "ashby"
 
-  # --- Verified India-Hiring SmartRecruiters Boards ---
+  - name: "ashby_supabase"
+    adapter: "ashby"
+    enabled: true
+    board_name: "supabase"
+    company_name: "Supabase"
+    ats_platform: "ashby"
+
+  - name: "ashby_sentry"
+    adapter: "ashby"
+    enabled: true
+    board_name: "sentry"
+    company_name: "Sentry"
+    ats_platform: "ashby"
+
+  - name: "ashby_render"
+    adapter: "ashby"
+    enabled: true
+    board_name: "render"
+    company_name: "Render"
+    ats_platform: "ashby"
+
+  - name: "ashby_coder"
+    adapter: "ashby"
+    enabled: true
+    board_name: "coder"
+    company_name: "Coder"
+    ats_platform: "ashby"
+
+  - name: "ashby_posthog"
+    adapter: "ashby"
+    enabled: true
+    board_name: "posthog"
+    company_name: "PostHog"
+    ats_platform: "ashby"
+
+  # --- Live-Verified India-Hiring SmartRecruiters Boards ---
   - name: "smartrecruiters_bosch"
     adapter: "smartrecruiters"
     enabled: true
@@ -221,6 +468,15 @@ sources:
     query: "DevOps"
     country: "in"
     company_name: "Bosch Group"
+    ats_platform: "smartrecruiters"
+
+  - name: "smartrecruiters_eurofins"
+    adapter: "smartrecruiters"
+    enabled: true
+    company_id: "Eurofins"
+    query: "DevOps"
+    country: "in"
+    company_name: "Eurofins"
     ats_platform: "smartrecruiters"
 
   - name: "smartrecruiters_experian"
@@ -232,7 +488,189 @@ sources:
     company_name: "Experian"
     ats_platform: "smartrecruiters"
 
-  # --- Workable Template (disabled until target subdomain is verified) ---
+  - name: "smartrecruiters_averydennison"
+    adapter: "smartrecruiters"
+    enabled: true
+    company_id: "AveryDennison"
+    query: "Cloud"
+    country: "in"
+    company_name: "Avery Dennison"
+    ats_platform: "smartrecruiters"
+
+  - name: "smartrecruiters_continental"
+    adapter: "smartrecruiters"
+    enabled: true
+    company_id: "Continental"
+    query: "DevOps"
+    country: "in"
+    company_name: "Continental"
+    ats_platform: "smartrecruiters"
+
+  - name: "smartrecruiters_westerndigital"
+    adapter: "smartrecruiters"
+    enabled: true
+    company_id: "WesternDigital"
+    query: "DevOps"
+    country: "in"
+    company_name: "Western Digital"
+    ats_platform: "smartrecruiters"
+
+  # --- Live-Verified India-Hiring Workday Boards ---
+  - name: "workday_nvidia"
+    adapter: "workday"
+    enabled: true
+    host: "nvidia.wd5.myworkdayjobs.com"
+    tenant: "nvidia"
+    site: "NVIDIAExternalCareerSite"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "NVIDIA"
+    ats_platform: "workday"
+
+  - name: "workday_adobe"
+    adapter: "workday"
+    enabled: true
+    host: "adobe.wd5.myworkdayjobs.com"
+    tenant: "adobe"
+    site: "external_experienced"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Adobe"
+    ats_platform: "workday"
+
+  - name: "workday_target"
+    adapter: "workday"
+    enabled: true
+    host: "target.wd5.myworkdayjobs.com"
+    tenant: "target"
+    site: "targetcareers"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Target"
+    ats_platform: "workday"
+
+  - name: "workday_cadence"
+    adapter: "workday"
+    enabled: true
+    host: "cadence.wd1.myworkdayjobs.com"
+    tenant: "cadence"
+    site: "External_Careers"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Cadence"
+    ats_platform: "workday"
+
+  - name: "workday_hpe"
+    adapter: "workday"
+    enabled: true
+    host: "hpe.wd5.myworkdayjobs.com"
+    tenant: "hpe"
+    site: "Jobsathpe"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "HPE"
+    ats_platform: "workday"
+
+  - name: "workday_ebay"
+    adapter: "workday"
+    enabled: true
+    host: "ebay.wd5.myworkdayjobs.com"
+    tenant: "ebay"
+    site: "apply"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "eBay"
+    ats_platform: "workday"
+
+  - name: "workday_intel"
+    adapter: "workday"
+    enabled: true
+    host: "intel.wd1.myworkdayjobs.com"
+    tenant: "intel"
+    site: "External"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Intel"
+    ats_platform: "workday"
+
+  - name: "workday_mastercard"
+    adapter: "workday"
+    enabled: true
+    host: "mastercard.wd1.myworkdayjobs.com"
+    tenant: "mastercard"
+    site: "CorporateCareers"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Mastercard"
+    ats_platform: "workday"
+
+  - name: "workday_crowdstrike"
+    adapter: "workday"
+    enabled: true
+    host: "crowdstrike.wd5.myworkdayjobs.com"
+    tenant: "crowdstrike"
+    site: "crowdstrikecareers"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "CrowdStrike"
+    ats_platform: "workday"
+
+  - name: "workday_blackrock"
+    adapter: "workday"
+    enabled: true
+    host: "blackrock.wd1.myworkdayjobs.com"
+    tenant: "blackrock"
+    site: "BlackRock_Professional"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "BlackRock"
+    ats_platform: "workday"
+
+  - name: "workday_broadcom"
+    adapter: "workday"
+    enabled: true
+    host: "broadcom.wd1.myworkdayjobs.com"
+    tenant: "broadcom"
+    site: "External_Career"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Broadcom"
+    ats_platform: "workday"
+
+  - name: "workday_salesforce"
+    adapter: "workday"
+    enabled: true
+    host: "salesforce.wd12.myworkdayjobs.com"
+    tenant: "salesforce"
+    site: "External_Career_Site"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Salesforce"
+    ats_platform: "workday"
+
+  - name: "workday_paypal"
+    adapter: "workday"
+    enabled: true
+    host: "paypal.wd1.myworkdayjobs.com"
+    tenant: "paypal"
+    site: "jobs"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "PayPal"
+    ats_platform: "workday"
+
+  - name: "workday_redhat"
+    adapter: "workday"
+    enabled: true
+    host: "redhat.wd5.myworkdayjobs.com"
+    tenant: "redhat"
+    site: "Jobs"
+    search_text: "DevOps"
+    fetch_details: true
+    company_name: "Red Hat"
+    ats_platform: "workday"
+
+  # --- Workable Template (disabled until active India subdomain is verified) ---
   - name: "workable_example"
     adapter: "workable"
     enabled: false

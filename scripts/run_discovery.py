@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import os
+from urllib.parse import quote, quote_plus
+
+from dotenv import load_dotenv
 
 from core.logging import configure_logging
 from database.connection import DatabaseManager
@@ -45,7 +49,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--recent-hours",
         type=float,
         default=None,
-        help="Override freshness max age in hours (defaults to config freshness.max_age_hours).",
+        help=(
+            "Override freshness max age in hours "
+            "(defaults to per-source ATS/aggregator limits: 336h/168h)."
+        ),
     )
     return parser
 
@@ -54,7 +61,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
-    configure_logging("INFO")
+    load_dotenv(override=False)
+    extra_secrets: list[str] = []
+    for var in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            extra_secrets.extend((quote(val, safe=""), quote_plus(val)))
+    configure_logging("INFO", extra_secrets=extra_secrets)
     config = load_discovery_config(args.config)
     adapters = build_adapters_from_config(config)
 

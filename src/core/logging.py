@@ -11,7 +11,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"AIza[0-9A-Za-z\-_]{10,}"),
     re.compile(r"sk-or-v1-[0-9A-Za-z]{10,}"),
     re.compile(r"(Bearer\s+)[^\s,;\"']+", re.IGNORECASE),
-    re.compile(r"([?&]key=)[^&\s]+", re.IGNORECASE),
+    re.compile(r"([?&](?:key|app_id|app_key)=)[^&\s]+", re.IGNORECASE),
 )
 
 _DEFAULT_SECRET_ENV_VARS: tuple[str, ...] = (
@@ -19,6 +19,8 @@ _DEFAULT_SECRET_ENV_VARS: tuple[str, ...] = (
     "OPENROUTER_API_KEY",
     "N8N_ENCRYPTION_KEY",
     "DATABASE_URL",
+    "ADZUNA_APP_ID",
+    "ADZUNA_APP_KEY",
 )
 
 

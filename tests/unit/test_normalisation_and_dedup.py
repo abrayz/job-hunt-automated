@@ -13,7 +13,14 @@ from database.connection import DatabaseManager
 from database.migrations.runner import MigrationRunner
 from database.repositories.jobs import JobRepository
 from deduplication import compute_dedup_key
-from discovery import GreenhouseAdapter, LeverAdapter, RawJobListing, RemotiveAdapter
+from discovery import (
+    AdzunaIndiaAdapter,
+    GreenhouseAdapter,
+    LeverAdapter,
+    RawJobListing,
+    RemotiveAdapter,
+    WorkdayAdapter,
+)
 from ingestion import DiscoveryPipeline, build_adapters_from_config, load_discovery_config
 from normalisation import (
     canonicalize_location,
@@ -502,3 +509,194 @@ def test_excluded_company_consultancy_filter() -> None:
     assert is_excluded_company("Tech Recruitment Agency", kws) is True
     assert is_excluded_company("Databricks", kws) is False
     assert is_excluded_company("Grafana Labs", kws) is False
+
+
+def test_ats_14_day_vs_aggregator_7_day_freshness_and_recent_override() -> None:
+    from ingestion.pipeline import DiscoveryConfig, FreshnessConfig
+
+    now = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
+    age_48h = (now - timedelta(hours=48)).isoformat().replace("+00:00", "Z")
+    age_240h = (now - timedelta(hours=240)).isoformat().replace("+00:00", "Z")
+    age_384h = (now - timedelta(hours=384)).isoformat().replace("+00:00", "Z")
+
+    def gh_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "id": "gh-10d",
+                        "title": "DevOps Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/10d",
+                        "location": {"name": "Bengaluru, India"},
+                        "content": "<p>AWS and Kubernetes</p>",
+                        "updated_at": age_240h,
+                    },
+                    {
+                        "id": "gh-16d",
+                        "title": "Platform Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/16d",
+                        "location": {"name": "Bengaluru, India"},
+                        "content": "<p>AWS and Kubernetes</p>",
+                        "updated_at": age_384h,
+                    },
+                ]
+            },
+        )
+
+    def rem_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "id": 901,
+                        "title": "DevOps Engineer",
+                        "company_name": "RemoteCo",
+                        "candidate_required_location": "Worldwide",
+                        "description": "<p>Kubernetes</p>",
+                        "url": "https://remotive.com/remote-jobs/devops/901",
+                        "publication_date": age_240h,
+                    },
+                    {
+                        "id": 902,
+                        "title": "Site Reliability Engineer",
+                        "company_name": "RemoteCo",
+                        "candidate_required_location": "Worldwide",
+                        "description": "<p>Kubernetes</p>",
+                        "url": "https://remotive.com/remote-jobs/devops/902",
+                        "publication_date": age_48h,
+                    },
+                ]
+            },
+        )
+
+    cfg = DiscoveryConfig(
+        target_role_keywords=["devops", "platform", "site reliability"],
+        india_location_keywords=["india", "bengaluru", "remote"],
+        freshness=FreshnessConfig(max_age_hours=168.0, ats_max_age_hours=336.0),
+    )
+    gh_adapter = GreenhouseAdapter(
+        "acme",
+        company_name="Acme",
+        client=httpx.Client(transport=httpx.MockTransport(gh_handler)),
+    )
+    gh_adapter.max_age_hours = 336.0
+    rem_adapter = RemotiveAdapter(
+        client=httpx.Client(transport=httpx.MockTransport(rem_handler)),
+    )
+    rem_adapter.max_age_hours = None
+
+    summary = DiscoveryPipeline([gh_adapter, rem_adapter], cfg).run(dry_run=True, now_utc=now)
+    # gh-10d (240h <= 336h) passes; gh-16d (384h > 336h) filtered;
+    # rem-10d (240h > 168h) filtered; rem-48h (48h <= 168h) passes.
+    assert summary.fetched == 4
+    assert summary.filtered_out == 2
+    assert summary.new_jobs == 2
+
+    # --recent-hours 24 overrides both ATS 336h and aggregator 168h
+    override_summary = DiscoveryPipeline([gh_adapter, rem_adapter], cfg).run(
+        dry_run=True,
+        recent_hours=24.0,
+        now_utc=now,
+    )
+    assert override_summary.fetched == 4
+    assert override_summary.filtered_out == 4
+    assert override_summary.new_jobs == 0
+
+
+def test_build_adapters_from_config_workday_and_adzuna_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ingestion.pipeline import DiscoveryConfig, FreshnessConfig, SourceConfig
+
+    cfg = DiscoveryConfig(
+        freshness=FreshnessConfig(max_age_hours=168.0, ats_max_age_hours=336.0),
+        sources=[
+            SourceConfig(
+                name="workday_nvidia",
+                adapter="workday",
+                host="nvidia.wd5.myworkdayjobs.com",
+                tenant="nvidia",
+                site="NVIDIAExternalCareerSite",
+                search_text="DevOps",
+                fetch_details=False,
+                company_name="NVIDIA",
+            ),
+            SourceConfig(
+                name="adzuna_india_devops",
+                adapter="adzuna",
+                query="devops",
+                where="Bengaluru",
+                max_days_old=7,
+            ),
+            SourceConfig(
+                name="remotive_devops",
+                adapter="remotive",
+            ),
+        ],
+    )
+
+    monkeypatch.delenv("ADZUNA_APP_ID", raising=False)
+    monkeypatch.delenv("ADZUNA_APP_KEY", raising=False)
+    adapters_no_keys = build_adapters_from_config(cfg)
+    assert len(adapters_no_keys) == 2
+    assert isinstance(adapters_no_keys[0], WorkdayAdapter)
+    assert adapters_no_keys[0].max_age_hours == 336.0
+    assert adapters_no_keys[0].fetch_details is False
+    assert isinstance(adapters_no_keys[1], RemotiveAdapter)
+    assert adapters_no_keys[1].max_age_hours is None
+
+    monkeypatch.setenv("ADZUNA_APP_ID", "demo-id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "demo-key")
+    adapters_with_keys = build_adapters_from_config(cfg)
+    assert len(adapters_with_keys) == 3
+    assert isinstance(adapters_with_keys[1], AdzunaIndiaAdapter)
+    assert adapters_with_keys[1].query == "devops"
+    assert adapters_with_keys[1].where == "Bengaluru"
+    assert adapters_with_keys[1].max_age_hours is None
+
+
+def test_secret_redacting_filter_masks_adzuna_credentials_and_query_params(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+    from urllib.parse import quote, quote_plus
+
+    from core.logging import SecretRedactingFilter, configure_logging
+
+    monkeypatch.setenv("ADZUNA_APP_ID", "adz/id+123")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "adz&key=456")
+    extras = [
+        quote("adz/id+123", safe=""),
+        quote_plus("adz/id+123"),
+        quote("adz&key=456", safe=""),
+        quote_plus("adz&key=456"),
+    ]
+    redactor = SecretRedactingFilter(extra_secrets=extras)
+    raw_msg = (
+        "Failed GET https://api.adzuna.com/v1/api/jobs/in/search/1"
+        f"?app_id={quote('adz/id+123', safe='')}&app_key=adz&key=456"
+        " literal=adz/id+123"
+    )
+    record = logging.LogRecord(
+        name="job_hunt.discovery",
+        level=logging.WARNING,
+        pathname=__file__,
+        lineno=1,
+        msg="%s",
+        args=(raw_msg,),
+        exc_info=None,
+    )
+    redactor.filter(record)
+    assert "adz/id+123" not in record.msg
+    assert "adz&key=456" not in record.msg
+    assert quote("adz/id+123", safe="") not in record.msg
+    assert "[REDACTED]" in record.msg
+
+    logger = configure_logging("INFO", extra_secrets=extras)
+    assert any(
+        isinstance(f, SecretRedactingFilter)
+        for h in logger.handlers
+        for f in h.filters
+    )

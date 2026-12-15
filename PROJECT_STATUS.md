@@ -2,7 +2,7 @@
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
 **Last Updated:** 2026-12-15  
-**Current Phase:** Discovery Expansion (`TR-016`) Integrated (`main` @ `f5b6ace325fc389ac23e89d8a6bfe54abb7b0079`); ready for Phase 6 (Approval & Tracking)
+**Current Phase:** Phase 6 Core (Approval Queue, Manual Submission Tracking & Lineage) Complete (`main` @ `d2bd13a85aede78d77810ca8fb2ec70e13574154`); Phase 6b (`TR-010`/`TR-017`/`TR-018`) & Phase 7 (Evaluation & Governance) in progress
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
 - **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
-- **Active Branch:** `main` (Discovery Expansion `feature/job-discovery` integrated at `f5b6ace325fc389ac23e89d8a6bfe54abb7b0079`)
+- **Active Branch:** `main` (Phase 6 Core `feature/approval-tracking` integrated at `d2bd13a85aede78d77810ca8fb2ec70e13574154`)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
 - **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
@@ -22,7 +22,7 @@
 - **n8n Orchestration:** `n8n` `2.50.8` installed globally via npm (`sqlite3` native addon `node_sqlite3.node` built and `n8n audit` verified exiting `0`).
   - **Operational Note:** `n8n` 2.x excludes `n8n-nodes-base.executeCommand` by default, confirming that Python HTTP endpoints (rather than shell execution nodes) should be used when wiring n8n workflows to the Python engine.
 - **SQLite Database:** Local database initialized at `data/job_hunt.db` via `scripts/init_foundation.py` with migration `0001` applied (`data/` remains gitignored).
-- **Candidate Resume & Profile:** Local resume PDF placed in `data/` and ingested into SQLite (`res_006fa1a1099c`); gitignored `data/candidate_profile.yaml` populated and synced (`default_candidate`), scoring 56 active vacancies (`13` recommended, `43` hard-blocked).
+- **Candidate Resume & Profile:** Local resume PDF placed in `data/` and ingested into SQLite (`res_006fa1a1099c`); gitignored `data/candidate_profile.yaml` populated and synced (`default_candidate`). Live expanded discovery populated `128` active India vacancies (`38` recommended across top boards including TD SYNNEX, Nexcess, Hivex, NTT DATA, Okta, Rubrik, and Zscaler; `87` hard-blocked).
 - **Credentials & Model IDs:** Local `.env` created with `GEMINI_API_KEY` and `OPENROUTER_API_KEY` (live `/models` checks returned HTTP `200`; `.env` confirmed gitignored). Task model IDs pending selection in `.env`.
 
 ---
@@ -49,7 +49,7 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 12 test modules, `105 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 50 Phase 2 discovery/Workday/Adzuna/normalisation/dedup + 13 Phase 3 matching/filtering/ranking/evaluation + 17 Phase 5 resume parsing/PII/validation/tailoring/packaging tests using mocked HTTP and in-memory/tmp SQLite)
+  - 13 test modules, `113 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 17 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import tests using mocked HTTP and in-memory/tmp SQLite)
   - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
@@ -72,6 +72,10 @@
   - `src/database/repositories/packages.py`: `ResumePackageRepository` storing `resume_versions` (`primary`/`alternative` + `source_facts_json`) and `application_packages` strictly in `approval_status='pending_approval'` (never auto-approving and never touching `applications`).
   - `src/resumes/`: `pii.py` (`redact_contact_pii`/`rehydrate_contact_pii`), `parser.py` (`VerifiedFact` extraction + idempotent `resume_facts` SQLite sync), `validator.py` (`validate_resume_claims`, `validate_cover_letter_claims`, `validate_resume_with_ai` preventing ungrounded metrics, CGPA/`years=` leaks, unverified employers/dates/skills, and proficiency inflation with SDLC-environment guard), `tailor.py` (`ResumeTailor` primary + distinct alternative positioning & cover letters with module-relative prompt loading).
   - `src/applications/package_builder.py` & `scripts/prepare_application.py`: `ApplicationPackageBuilder` + `resolve_safe_package_dir` path-traversal guard and PII-free CLI (`--dry-run` verified against live DB job `job_0f6953445fed`).
+- **Phase 6 Core Deliverables (`feature/approval-tracking` merged at `d2bd13a85aede78d77810ca8fb2ec70e13574154`):**
+  - `src/core/timestamps.py`: shared `parse_utc_timestamp()` extracted from `src/normalisation/normalizer.py` (re-exported for backwards compatibility; imported cleanly by `src/discovery/{greenhouse,workday}.py` to eliminate circular import).
+  - `src/database/repositories/applications.py`: `ApplicationRepository` with atomic transactions, `ApprovalGateError`/`DuplicateApplicationError`/`InvalidStatusTransitionError`, package-and-selected-version validation gates, `reject_package()`, manual-only `record_manual_submission()`, strict state machine (`approved -> submitted -> interview -> offer -> closed`), separated `application_feedback` (`candidate_preference`, `candidate_decision`, `employer_outcome`), and isolated correlation-chain `get_application_lineage()`.
+  - `src/applications/approval.py`, `src/applications/tracker.py`, `scripts/approval_queue.py`, `scripts/track_application.py`: `ApprovalQueueService`, `ApplicationTrackerService`, and PII-free operator CLIs loading `.env` before `configure_logging`.
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
   - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, `Approved`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-014`).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
@@ -90,5 +94,5 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. Run live expanded discovery + re-matching into local `data/job_hunt.db`, and build **Phase 6 Core (Human Approval Queue, Manual Submission Tracking & Outcome Lineage on `feature/approval-tracking`)** while settling workflow weights / Gemini billing tier decisions (`TR-008`).
-2. Review optional Phase 6b automation proposals (`TR-010` localhost HTTP API, `TR-017` n8n Gmail Job-Alert & Recruiter-Reply workflows, `TR-018` Telegram approval notifications) once Phase 6 Core is verified.
+1. Build **Phase 6b (`TR-010` localhost Python HTTP service, `TR-017` n8n Gmail alert/reply ingestion, `TR-018` Telegram approval notifications on `feature/n8n-workflows`)** and **Phase 7 (Evaluation datasets, cross-model comparison harness & human-approved routing governance on `feature/ai-routing`)** in isolated worktrees.
+2. Run controlled live evaluation benchmark (`TR-008`) to finalize `.env` model assignments and enter **Phase 8 (Continuous Improvement)**.

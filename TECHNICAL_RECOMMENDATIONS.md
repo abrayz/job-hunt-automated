@@ -43,13 +43,14 @@ This document is the persistent engineering register for pending technical recom
 | `TR-006` | Application-level OpenRouter `$2.00` budget guardrails, circuit breaker, and alerts | `src/ai/router.py`, `src/ai/pricing.py`, `src/ai/performance.py` | `Deferred` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-007` | Persist `TaskRouter` idempotency keys in SQLite across restarts | `src/ai/router.py`, `src/database/` | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-008` | Reassess workflow model assignments, retire preview/outdated IDs, and benchmark candidates | `config/model_routing.yaml`, `.env`, `tests/evaluation/` | `Under Review` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
-| `TR-010` | Expose lightweight localhost Python HTTP service for n8n 2.x orchestration | `src/api/`, `workflows/n8n/` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
+| `TR-010` | Expose lightweight localhost Python HTTP service for n8n 2.x orchestration | `src/api/`, `workflows/n8n/` | `Approved` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–8 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-012` | Separate Gemini quota telemetry and record verified Gemini pricing rates | `src/database/repositories/ai_runs.py`, `config/pricing.yaml` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-013` | Operationalize isolated specialist Git worktrees and SQLite WAL safety outside OneDrive | Development workflow, `scripts/`, `data/` | `Proposed` | Yes | `0f7016c71ba8350546f96f703a02ad29100420e3` |
 | `TR-014` | Add `.gitattributes` to normalize LF/CRLF line endings | Repository root | `Proposed` | No | `0f7016c71ba8350546f96f703a02ad29100420e3` |
-| `TR-017` | Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion | Phase 6 / Phase 8 (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
-| `TR-018` | Add Telegram Bot channel for human approval queue and daily shortlisted digest | Phase 6 (`workflows/n8n/`, `src/applications/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
+| `TR-017` | Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion | Phase 6b / Phase 8 (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`) | `Approved` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
+| `TR-018` | Add Telegram Bot channel for human approval queue and daily shortlisted digest | Phase 6b (`workflows/n8n/`, `src/applications/`) | `Approved` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
+| `TR-019` | Persist candidate & package provenance (`candidate_id`, validation/cover-letter run IDs) for `ai_model_runs` | `src/database/migrations/`, `src/matching/`, `src/resumes/`, `src/applications/` | `Proposed` | No | `d2bd13a85aede78d77810ca8fb2ec70e13574154` |
 
 ---
 
@@ -174,29 +175,6 @@ This document is the persistent engineering register for pending technical recom
 
 ---
 
-### TR-010: Expose a Lightweight Localhost Python HTTP Service for n8n 2.x Orchestration
-- **A. Recommendation identification**
-  - **ID:** `TR-010`
-  - **Title:** Expose a lightweight localhost Python HTTP service for n8n 2.x orchestration
-  - **Subsystem / Workflow:** n8n Orchestration & Python Interface (`src/api/`, `workflows/n8n/`)
-  - **Date identified:** 2026-12-09
-- **B. Original finding**
-  - `n8n audit` on the newly installed local `n8n 2.50.8` instance reported that `n8n-nodes-base.executeCommand` is excluded by default under `nodes.nodesExclude`. Consequently, n8n 2.x workflows cannot invoke Python CLI scripts via Execute Command nodes out of the box without relaxing default security settings. Furthermore, no `src/api/` HTTP interface exists yet in the repository.
-- **C. Evidence and repository baseline**
-  - **Baseline commit:** `cc83a03fd46e3bdde8fce760534f36be1fb25af8` (2026-12-09 21:12:20 +0530)
-  - **Files / References:** `PROJECT_STATUS.md` (Section 2, line 23); `Handover 3.0.txt` Section 9.1 (`POST /ai/execute`, `GET /ai/performance`, etc.); local `n8n audit` output on `n8n 2.50.8`.
-- **D. Proposed improvement**
-  - Keep n8n's default `executeCommand` exclusion intact for security and expose a thin localhost-only Python HTTP service (e.g., FastAPI or minimal ASGI/HTTP server) under `src/api/` when n8n workflow integration begins, authenticated with a local shared token and calling the tested Python engine (`TaskRouter`, discovery, matching, resume packages, approval queue).
-- **E. Expected benefits**
-  - Preserves n8n 2.x default security posture (`executeCommand` disabled).
-  - Keeps central routing, validation, and database access inside Python rather than scattered across n8n nodes.
-- **F. Trade-offs and dependencies**
-  - **Complexity:** Low-to-moderate (adds FastAPI/Uvicorn dependency when implemented).
-  - **Dependencies:** Should follow MVP Python modules (Phases 2–5) so the API stays a thin adapter over working business logic.
-- **G. Status:** `Proposed`
-
----
-
 ### TR-011: Layer Deterministic Pre-Filters, Grounding Checks, and SQL Aggregates Ahead of LLMs
 - **A. Recommendation identification**
   - **ID:** `TR-011`
@@ -294,44 +272,23 @@ This document is the persistent engineering register for pending technical recom
 
 ---
 
-### TR-017: Implement ToS-Compliant n8n Gmail Job-Alert and Recruiter-Reply Outcome Ingestion
+### TR-019: Persist Candidate and Package Provenance (`candidate_id`, Validation/Cover-Letter Run IDs) for `ai_model_runs`
 - **A. Recommendation identification**
-  - **ID:** `TR-017`
-  - **Title:** Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion
-  - **Subsystem / Workflow:** Orchestration & Application Tracking (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`)
-  - **Date identified:** 2026-12-14
+  - **ID:** `TR-019`
+  - **Title:** Persist candidate and package provenance (`candidate_id`, validation/cover-letter run IDs) for `ai_model_runs`
+  - **Subsystem / Workflow:** Database Schema & Lineage (`src/database/migrations/`, `src/matching/`, `src/resumes/`, `src/applications/`)
+  - **Date identified:** 2026-12-15
 - **B. Original finding**
-  - High-signal Indian portals (Naukri, LinkedIn, Instahyre, Wellfound) enforce auth walls, CAPTCHAs, or strict anti-scraping ToS rules (`r/developersIndia`, `r/n8n` consensus confirms direct LinkedIn/Naukri scraping risks bans and breaks frequently). However, all four platforms send structured job-alert emails, and recruiter replies arrive in the same inbox.
+  - During the Phase 6 QA audit of `ApplicationRepository.get_application_lineage()`, `ai_model_runs` lacked a `candidate_id` column in `0001_initial_schema.sql`, and callers such as `validate_resume_with_ai()`, `generate_cover_letter()`, and `AIJobAnalyzer.extract_skills()` passed `context={"job_id": job.id}` without persisting dedicated run IDs on `resume_versions`/`application_packages` or backfilling `application_package_id`. Removing the blind `job_id = ?` OR clause in `get_application_lineage()` eliminated cross-candidate/stale-package leakage, leaving those auxiliary AI runs unattached to application lineage until schema/caller provenance is added.
 - **C. Evidence and repository baseline**
-  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
-  - **Files / References:** `src/database/migrations/sql/0001_initial_schema.sql` (`job_sources`, `application_events`, `application_feedback`); `AGENTS.md` (Section 3.4)
+  - **Baseline commit:** `d2bd13a85aede78d77810ca8fb2ec70e13574154` (2026-12-15 12:11:42 +0530)
+  - **Files / Functions:** `src/database/migrations/sql/0001_initial_schema.sql` (`ai_model_runs`, `resume_versions`, `application_packages`); `src/database/repositories/applications.py` (`get_application_lineage`); `src/applications/package_builder.py` (`prepare_package`)
 - **D. Proposed improvement**
-  - Add an n8n Gmail Trigger workflow (watching a dedicated `Job Alerts` label) that forwards alert payloads to Python (`TR-010`) for parsing, normalisation, and deduplication against `JobRepository`, plus a recruiter-reply watcher updating `application_events` and `application_feedback`.
+  - In future migration `0002`, add `candidate_id` to `ai_model_runs` and dedicated `validation_model_run_id` / `cover_letter_model_run_id` references (or backfill `application_package_id` upon package save) so every AI call in matching, extraction, tailoring, cover letter, and validation links unambiguously to its candidate and package.
 - **E. Expected benefits**
-  - Captures LinkedIn, Naukri, Instahyre, and Wellfound vacancies legitimately with zero scraping or ban risk, and closes the employer-outcome feedback loop.
+  - Complete candidate-isolated outcome-to-model-run attribution across every AI stage.
 - **F. Trade-offs and dependencies**
-  - **Complexity:** Moderate; depends on `TR-010` (localhost HTTP API), Gmail OAuth credentials in n8n, and Phase 6 workflow implementation.
-- **G. Status:** `Proposed`
-
----
-
-### TR-018: Add Telegram Bot Channel for Human Approval Queue and Daily Shortlisted Digest
-- **A. Recommendation identification**
-  - **ID:** `TR-018`
-  - **Title:** Add Telegram Bot channel for human approval queue and daily shortlisted digest
-  - **Subsystem / Workflow:** Human Approval & Notifications (`workflows/n8n/`, `src/applications/`)
-  - **Date identified:** 2026-12-14
-- **B. Original finding**
-  - Handover 3.0 requires an explicit human approval queue before any application submission while avoiding premature web dashboards. Across `r/n8n` job-automation implementations, a Telegram Bot connected to n8n is the fastest low-friction approval/notification interface.
-- **C. Evidence and repository baseline**
-  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
-  - **Files / References:** `src/database/migrations/sql/0001_initial_schema.sql` (`application_packages`, `applications`); `Handover 3.0.txt` Section 1 & 10.5
-- **D. Proposed improvement**
-  - Add an n8n Telegram notification + inline-approval workflow in Phase 6 presenting match score, identified gaps, tailored resume summary, and direct apply link, updating `application_packages.approval_status` only upon explicit user approval.
-- **E. Expected benefits**
-  - Fast mobile/desktop human review without building custom frontend UI prematurely.
-- **F. Trade-offs and dependencies**
-  - **Complexity:** Low; depends on Phases 3 & 5 outputs, `TR-010` HTTP API, and optional Telegram Bot token in n8n credentials.
+  - **Complexity:** Low (requires migration `0002` + small repository/caller updates).
 - **G. Status:** `Proposed`
 
 ---
@@ -399,7 +356,68 @@ This document is the persistent engineering register for pending technical recom
 
 ## 5. Approved but Unimplemented Recommendations (`Approved`)
 
-*No recommendations are currently approved for implementation.*
+### TR-010: Expose a Lightweight Localhost Python HTTP Service for n8n 2.x Orchestration
+- **A. Recommendation identification**
+  - **ID:** `TR-010`
+  - **Title:** Expose a lightweight localhost Python HTTP service for n8n 2.x orchestration
+  - **Subsystem / Workflow:** n8n Orchestration & Python Interface (`src/api/`, `workflows/n8n/`)
+  - **Date identified:** 2026-12-09
+- **B. Original finding**
+  - `n8n audit` on the newly installed local `n8n 2.50.8` instance reported that `n8n-nodes-base.executeCommand` is excluded by default under `nodes.nodesExclude`. Consequently, n8n 2.x workflows cannot invoke Python CLI scripts via Execute Command nodes out of the box without relaxing default security settings. Furthermore, no `src/api/` HTTP interface exists yet in the repository.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `cc83a03fd46e3bdde8fce760534f36be1fb25af8` (2026-12-09 21:12:20 +0530)
+  - **Files / References:** `PROJECT_STATUS.md` (Section 2, line 23); `Handover 3.0.txt` Section 9.1 (`POST /ai/execute`, `GET /ai/performance`, etc.); local `n8n audit` output on `n8n 2.50.8`.
+- **D. Proposed improvement**
+  - Keep n8n's default `executeCommand` exclusion intact for security and expose a thin localhost-only Python HTTP service (using stdlib `ThreadingHTTPServer` or lightweight server) under `src/api/`, authenticated with a local shared token and calling the tested Python engine (`discovery`, `matching`, `approval_queue`, `applications`, `ai` performance/routing).
+- **E. Expected benefits**
+  - Preserves n8n 2.x default security posture (`executeCommand` disabled).
+  - Keeps central routing, validation, and database access inside Python rather than scattered across n8n nodes.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low-to-moderate.
+  - **Dependencies:** Follows MVP Python modules (Phases 2–6 Core).
+- **G. Status:** `Approved` *(Approved by user on 2026-12-15 for immediate Phase 6b implementation on `feature/n8n-workflows`.)*
+
+---
+
+### TR-017: Implement ToS-Compliant n8n Gmail Job-Alert and Recruiter-Reply Outcome Ingestion
+- **A. Recommendation identification**
+  - **ID:** `TR-017`
+  - **Title:** Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion
+  - **Subsystem / Workflow:** Orchestration & Application Tracking (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`)
+  - **Date identified:** 2026-12-14
+- **B. Original finding**
+  - High-signal Indian portals (Naukri, LinkedIn, Instahyre, Wellfound) enforce auth walls, CAPTCHAs, or strict anti-scraping ToS rules (`r/developersIndia`, `r/n8n` consensus confirms direct LinkedIn/Naukri scraping risks bans and breaks frequently). However, all four platforms send structured job-alert emails, and recruiter replies arrive in the same inbox.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
+  - **Files / References:** `src/database/migrations/sql/0001_initial_schema.sql` (`job_sources`, `application_events`, `application_feedback`); `AGENTS.md` (Section 3.4)
+- **D. Proposed improvement**
+  - Add an n8n Gmail Trigger workflow (watching a dedicated `Job Alerts` label) that forwards alert payloads to Python (`TR-010`) for parsing, normalisation, and deduplication against `JobRepository`, plus a recruiter-reply watcher updating `application_events` and `application_feedback`.
+- **E. Expected benefits**
+  - Captures LinkedIn, Naukri, Instahyre, and Wellfound vacancies legitimately with zero scraping or ban risk, and closes the employer-outcome feedback loop.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate; depends on `TR-010` (localhost HTTP API), Gmail OAuth credentials in n8n, and Phase 6 workflow implementation.
+- **G. Status:** `Approved` *(Approved by user on 2026-12-15 for immediate Phase 6b implementation on `feature/n8n-workflows`.)*
+
+---
+
+### TR-018: Add Telegram Bot Channel for Human Approval Queue and Daily Shortlisted Digest
+- **A. Recommendation identification**
+  - **ID:** `TR-018`
+  - **Title:** Add Telegram Bot channel for human approval queue and daily shortlisted digest
+  - **Subsystem / Workflow:** Human Approval & Notifications (`workflows/n8n/`, `src/applications/`)
+  - **Date identified:** 2026-12-14
+- **B. Original finding**
+  - Handover 3.0 requires an explicit human approval queue before any application submission while avoiding premature web dashboards. Across `r/n8n` job-automation implementations, a Telegram Bot connected to n8n is the fastest low-friction approval/notification interface.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
+  - **Files / References:** `src/database/migrations/sql/0001_initial_schema.sql` (`application_packages`, `applications`); `Handover 3.0.txt` Section 1 & 10.5
+- **D. Proposed improvement**
+  - Add an n8n Telegram notification + inline-approval workflow in Phase 6 presenting match score, identified gaps, tailored resume summary, and direct apply link, updating `application_packages.approval_status` only upon explicit user approval.
+- **E. Expected benefits**
+  - Fast mobile/desktop human review without building custom frontend UI prematurely.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low; depends on Phases 3 & 5 outputs, `TR-010` HTTP API, and optional Telegram Bot token in n8n credentials.
+- **G. Status:** `Approved` *(Approved by user on 2026-12-15 for immediate Phase 6b implementation on `feature/n8n-workflows`.)*
 
 ---
 

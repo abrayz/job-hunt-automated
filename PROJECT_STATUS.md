@@ -2,7 +2,7 @@
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
 **Last Updated:** 2026-12-15  
-**Current Phase:** Phase 5 (Application Preparation / Resume Engine) Complete (`main` @ `bffa5e224af12a238f2945bd580ccc82f14fa66d`); Discovery Expansion (`TR-016`) in progress ahead of Phase 6 (Approval & Tracking)
+**Current Phase:** Discovery Expansion (`TR-016`) Integrated (`main` @ `f5b6ace325fc389ac23e89d8a6bfe54abb7b0079`); ready for Phase 6 (Approval & Tracking)
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
 - **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
-- **Active Branch:** `main` (Phase 5 `feature/resume-engine` integrated at `bffa5e224af12a238f2945bd580ccc82f14fa66d`)
+- **Active Branch:** `main` (Discovery Expansion `feature/job-discovery` integrated at `f5b6ace325fc389ac23e89d8a6bfe54abb7b0079`)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
 - **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
@@ -49,7 +49,7 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 12 test modules, `93 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 38 Phase 2 discovery/normalisation/dedup + 13 Phase 3 matching/filtering/ranking/evaluation + 17 Phase 5 resume parsing/PII/validation/tailoring/packaging tests using mocked HTTP and in-memory/tmp SQLite)
+  - 12 test modules, `105 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 50 Phase 2 discovery/Workday/Adzuna/normalisation/dedup + 13 Phase 3 matching/filtering/ranking/evaluation + 17 Phase 5 resume parsing/PII/validation/tailoring/packaging tests using mocked HTTP and in-memory/tmp SQLite)
   - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
@@ -57,6 +57,11 @@
   - `src/normalisation/`: Entity-safe HTML stripping, `http`/`https` `source_url` validation, Indian city alias canonicalization (`Bangalore` -> `Bengaluru`, `Gurgaon`/`Noida` -> `Delhi NCR`), `WorkMode` inference, experience & salary-context-guarded INR LPA extraction, deterministic skill extraction, and role/consultancy/India-eligibility/freshness pre-filters.
   - `src/deduplication/` & `src/database/repositories/jobs.py`: SHA-256 `dedup_key` generation, `JobRepository` retaining full `job_sources` provenance and distinguishing `new`, `duplicate_source_added`, and `refreshed` listings.
   - `src/ingestion/pipeline.py` & `scripts/run_discovery.py`: `DiscoveryPipeline` with per-source/per-listing isolation and CLI (`--dry-run` verified; live run persisted `56` deduplicated India vacancies across `41` companies and `59` `job_sources` rows into gitignored `data/job_hunt.db` with `0` source errors).
+- **Discovery Expansion (`TR-016` merged on `feature/job-discovery` at `f5b6ace325fc389ac23e89d8a6bfe54abb7b0079`):**
+  - `src/discovery/workday.py` (`WorkdayAdapter`): SSRF-validated `*.myworkdayjobs.com` host & single-segment `tenant`/`site`, `_sanitize_external_path` traversal/control-char guard, bounded `POST /wday/cxs/{tenant}/{site}/jobs` pagination, relative `postedOn` parsing, India/remote-scoped detail `GET` enrichment with immediate `429`/`401`/`403` abort.
+  - `src/discovery/adzuna.py` (`AdzunaIndiaAdapter`): official India search API (`GET /v1/api/jobs/in/search/{page}`), INR-to-LPA formatting, recursive `raw_payload`/error/URL credential scrubbing, `allow_redirects=False`, `.env.example` empty placeholders (`ADZUNA_APP_ID=`, `ADZUNA_APP_KEY=`), and `SecretRedactingFilter` support in `src/core/logging.py`.
+  - `src/discovery/base.py`, `src/discovery/greenhouse.py`, `src/ingestion/pipeline.py`, `scripts/run_discovery.py`: shared `_request_json` / `_post_json` with HTTPS redirect enforcement & `InvalidURL` classification, Greenhouse newer-of-`updated_at`-vs-`first_published` freshness fix, `ats_max_age_hours: 336.0` (14-day ATS vs 7-day aggregator window), and graceful `INFO` skip when Adzuna keys are unset.
+  - `config/discovery.yaml`: expanded to `75` enabled sources (`72` live-verified non-Adzuna HTTP `200` boards across Himalayas, Remotive, 29 Greenhouse, 7 Lever, 10 Ashby, 6 SmartRecruiters, 14 Workday GCCs + 3 optional Adzuna India queries); live `--dry-run` verified `fetched=9346`, `new_jobs=73`, `duplicate_sources=2`, `source_errors=0`.
 - **Phase 3 Deliverables (`feature/job-matching` merged at `b72955b4a00b3c9596df0235d92980e846903b1a`):**
   - `config/scoring.yaml`, `config/prompts/skill_extraction.yaml`, `config/prompts/job_matching.yaml`, `config/candidate_profile.example.yaml`: configurable 7-dimension weights (`30/20/15/10/10/10/5`), proficiency weights, hard-filter gates, 62 canonical DevOps/Cloud/Platform/SRE skills, 16 transferable groups, untrusted JD/metadata XML prompt fences, and PII-free profile template.
   - `src/database/repositories/evaluations.py`: `EvaluationRepository` persisting/querying `job_evaluations`, `job_skill_matches`, and latest-per-job ranked queries with `model_run_id` linkage.
@@ -85,5 +90,5 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. Complete **Discovery Expansion on `feature/job-discovery`** (`TR-016` Workday + Adzuna India adapters, Greenhouse freshness `updated_at` fix, 14-day ATS freshness window, and live-verified 45–60+ India-hiring boards in `config/discovery.yaml`).
-2. Begin **Phase 6 (Approval Queue, Manual Submission Tracking & n8n Orchestration)** once Discovery Expansion is merged and verified, while settling workflow weights / Gemini billing tier decisions (`TR-008`).
+1. Run live expanded discovery + re-matching into local `data/job_hunt.db`, and build **Phase 6 Core (Human Approval Queue, Manual Submission Tracking & Outcome Lineage on `feature/approval-tracking`)** while settling workflow weights / Gemini billing tier decisions (`TR-008`).
+2. Review optional Phase 6b automation proposals (`TR-010` localhost HTTP API, `TR-017` n8n Gmail Job-Alert & Recruiter-Reply workflows, `TR-018` Telegram approval notifications) once Phase 6 Core is verified.

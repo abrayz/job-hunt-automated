@@ -48,7 +48,6 @@ This document is the persistent engineering register for pending technical recom
 | `TR-012` | Separate Gemini quota telemetry and record verified Gemini pricing rates | `src/database/repositories/ai_runs.py`, `config/pricing.yaml` | `Proposed` | No | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-013` | Operationalize isolated specialist Git worktrees and SQLite WAL safety outside OneDrive | Development workflow, `scripts/`, `data/` | `Proposed` | Yes | `0f7016c71ba8350546f96f703a02ad29100420e3` |
 | `TR-014` | Add `.gitattributes` to normalize LF/CRLF line endings | Repository root | `Proposed` | No | `0f7016c71ba8350546f96f703a02ad29100420e3` |
-| `TR-016` | Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters | `src/discovery/`, `config/discovery.yaml` | `Approved` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 | `TR-017` | Implement ToS-compliant n8n Gmail Job-Alert and Recruiter-Reply outcome ingestion | Phase 6 / Phase 8 (`workflows/n8n/`, `src/ingestion/`, `src/feedback/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 | `TR-018` | Add Telegram Bot channel for human approval queue and daily shortlisted digest | Phase 6 (`workflows/n8n/`, `src/applications/`) | `Proposed` | No | `65f4610229f66b1bc17c93c972d9def8bebf157b` |
 
@@ -400,24 +399,7 @@ This document is the persistent engineering register for pending technical recom
 
 ## 5. Approved but Unimplemented Recommendations (`Approved`)
 
-### TR-016: Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API Adapters
-- **A. Recommendation identification**
-  - **ID:** `TR-016`
-  - **Title:** Add Workday (`*.myworkdayjobs.com/wday/cxs`) and Adzuna India API adapters
-  - **Subsystem / Workflow:** Job Discovery (`src/discovery/`, `config/discovery.yaml`, `.env.example`)
-  - **Date identified:** 2026-12-14
-- **B. Original finding**
-  - Current Phase 2 adapters cover `Greenhouse`, `Lever`, `Ashby`, `SmartRecruiters`, `Workable`, `Himalayas`, and `Remotive`. Research across Indian tech communities (`r/developersIndia`, GitHub ATS crawlers) shows major Indian GCCs and MNCs (e.g., NVIDIA, Walmart Global Tech, Adobe, PayPal) predominantly host career portals on Workday (`*.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs`), while Adzuna provides an official free India (`in`) search API for broad local board coverage.
-- **C. Evidence and repository baseline**
-  - **Baseline commit:** `65f4610229f66b1bc17c93c972d9def8bebf157b` (2026-12-14 20:36:42 +0530)
-  - **Files / References:** `src/discovery/__init__.py`; `config/discovery.yaml`
-- **D. Proposed improvement**
-  - Implement `WorkdayAdapter` (public `POST /wday/cxs/{tenant}/{site}/jobs` endpoint with India location facet support) and `AdzunaIndiaAdapter` (using optional `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` from `.env`) behind `JobSourceAdapter`.
-- **E. Expected benefits**
-  - Broader coverage of Indian GCCs and domestic India openings without brittle HTML scraping.
-- **F. Trade-offs and dependencies**
-  - **Complexity:** Low-to-moderate; Adzuna requires registering free developer keys in `.env`, and Workday tenant/site tuples must be verified per target employer.
-- **G. Status:** `Approved` *(Approved by user on 2026-12-15 for immediate implementation on `feature/job-discovery` alongside expanded verified ATS boards prior to Phase 6.)*
+*No recommendations are currently approved for implementation.*
 
 ---
 

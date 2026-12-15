@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 
 from discovery import (
+    AdzunaIndiaAdapter,
     AshbyAdapter,
     DiscoverySourceError,
     GreenhouseAdapter,
@@ -14,6 +17,7 @@ from discovery import (
     RemotiveAdapter,
     SmartRecruitersAdapter,
     WorkableAdapter,
+    WorkdayAdapter,
 )
 
 
@@ -413,3 +417,517 @@ def test_smartrecruiters_and_workable_adapters() -> None:
     assert wk_jobs[0].company_name == "InfraWorks"
     assert wk_jobs[0].work_mode_hint == "remote"
     assert wk_jobs[0].location == "Pune, MH, India"
+
+
+def test_greenhouse_adapter_prefers_newer_updated_at_timestamp() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "id": 201,
+                        "title": "Rolling DevOps Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/201",
+                        "location": {"name": "Bengaluru, India"},
+                        "first_published": "2026-01-15T08:00:00Z",
+                        "updated_at": "2026-12-14T10:30:00-05:00",
+                    },
+                    {
+                        "id": 202,
+                        "title": "Freshly Published SRE",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/202",
+                        "location": {"name": "Pune, India"},
+                        "first_published": "2026-12-14T12:00:00Z",
+                        "updated_at": "2026-12-10T08:00:00Z",
+                    },
+                    {
+                        "id": 203,
+                        "title": "Updated Only SRE",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/203",
+                        "location": {"name": "Hyderabad, India"},
+                        "updated_at": "2026-12-13T09:00:00Z",
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    jobs = GreenhouseAdapter("acme", client=client).fetch_jobs()
+
+    assert [j.published_at_raw for j in jobs] == [
+        "2026-12-14T10:30:00-05:00",
+        "2026-12-14T12:00:00Z",
+        "2026-12-13T09:00:00Z",
+    ]
+
+
+def test_workday_adapter_pagination_posted_on_and_india_detail_enrichment() -> None:
+    now = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
+    requests_seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests_seen.append((request.method, str(request.url)))
+        if request.method == "POST":
+            import json
+
+            body = json.loads(request.content.decode("utf-8"))
+            offset = body["offset"]
+            assert body["limit"] == 2
+            assert body["searchText"] == "DevOps"
+            if offset == 0:
+                return httpx.Response(
+                    200,
+                    json={
+                        "total": 3,
+                        "jobPostings": [
+                            {
+                                "title": "Senior DevOps Engineer",
+                                "externalPath": "/job/Bengaluru/Senior-DevOps_JR1",
+                                "locationsText": "Bengaluru, India",
+                                "postedOn": "Posted Today",
+                                "bulletFields": ["JR1"],
+                            },
+                            {
+                                "title": "US Cloud Engineer",
+                                "externalPath": "/job/Austin/US-Cloud_JR2",
+                                "locationsText": "Austin, TX",
+                                "postedOn": "Posted Yesterday",
+                                "bulletFields": ["JR2"],
+                            },
+                        ],
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "total": 3,
+                    "jobPostings": [
+                        {
+                            "title": "Platform SRE",
+                            "externalPath": "/job/Multi/Platform-SRE_JR3",
+                            "locationsText": "2 Locations",
+                            "postedOn": "Posted 30+ Days Ago",
+                            "bulletFields": ["JR3"],
+                        }
+                    ],
+                },
+            )
+
+        # Detail GET calls: US-only row JR2 must NOT be fetched!
+        if request.url.path.endswith("/Senior-DevOps_JR1"):
+            return httpx.Response(
+                200,
+                json={
+                    "jobPostingInfo": {
+                        "jobReqId": "JR1",
+                        "jobDescription": "<p>Kubernetes, Terraform, AWS in Bengaluru.</p>",
+                        "location": "Bengaluru, Karnataka, India",
+                        "additionalLocations": ["Hyderabad, India"],
+                        "startDate": "2026-12-13",
+                        "timeType": "Full time",
+                        "remoteType": "Hybrid",
+                    }
+                },
+            )
+        if request.url.path.endswith("/Platform-SRE_JR3"):
+            # Recoverable detail fetch error -> falls back cleanly to summary item
+            return httpx.Response(500, text="temporary error")
+        return httpx.Response(404, text="unexpected detail call")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = WorkdayAdapter(
+        "nvidia.wd5.myworkdayjobs.com",
+        "nvidia",
+        "NVIDIAExternalCareerSite",
+        search_text="DevOps",
+        page_size=2,
+        max_pages=3,
+        fetch_details=True,
+        company_name="NVIDIA",
+        client=client,
+        now_utc=now,
+    )
+
+    assert adapter.fetch_jobs(limit=0) == []
+    requests_seen.clear()
+
+    jobs = adapter.fetch_jobs()
+    assert len(jobs) == 3
+
+    # Verify US-only JR2 skipped detail fetch while India JR1 and Multi-loc JR3 fetched details
+    detail_paths = [url for method, url in requests_seen if method == "GET"]
+    assert len(detail_paths) == 2
+    assert any(p.endswith("/Senior-DevOps_JR1") for p in detail_paths)
+    assert any(p.endswith("/Platform-SRE_JR3") for p in detail_paths)
+    assert not any("US-Cloud_JR2" in p for p in detail_paths)
+
+    j1, j2, j3 = jobs
+    assert j1.source_url == (
+        "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/Bengaluru/Senior-DevOps_JR1"
+    )
+    assert j1.location == "Bengaluru, Karnataka, India / Hyderabad, India"
+    assert "Kubernetes" in j1.description_raw
+    assert j1.published_at_raw == "2026-12-13T00:00:00Z"
+    assert j1.employment_type == "Full time"
+    assert j1.work_mode_hint == "Hybrid"
+
+    assert j2.published_at_raw == (now - timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    assert j2.location == "Austin, TX"
+
+    assert j3.published_at_raw == (now - timedelta(days=31)).isoformat().replace("+00:00", "Z")
+    assert j3.title == "Platform SRE"
+
+
+def test_workday_adapter_relative_days_and_ssrf_and_error_guards() -> None:
+    now = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
+
+    with pytest.raises(ValueError, match="myworkdayjobs.com"):
+        WorkdayAdapter("evil.com", "nvidia", "site")
+    with pytest.raises(ValueError, match="myworkdayjobs.com"):
+        WorkdayAdapter("nvidia.myworkdayjobs.com.evil.com", "nvidia", "site")
+    with pytest.raises(ValueError, match="tenant"):
+        WorkdayAdapter("nvidia.wd5.myworkdayjobs.com", "../admin", "site")
+    with pytest.raises(ValueError, match="site"):
+        WorkdayAdapter("nvidia.wd5.myworkdayjobs.com", "nvidia", "site/bad")
+
+    def posted_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "jobPostings": [
+                    {
+                        "title": "DevOps 5d",
+                        "externalPath": "/job/DevOps_1",
+                        "locationsText": "Pune, India",
+                        "postedOn": "Posted 5 Days Ago",
+                    },
+                    {
+                        "title": "DevOps today",
+                        "externalPath": "/job/DevOps_2",
+                        "locationsText": "Remote",
+                        "postedOn": "Posted Today",
+                    },
+                ]
+            },
+        )
+
+    wd_jobs = WorkdayAdapter(
+        "adobe.wd5.myworkdayjobs.com",
+        "adobe",
+        "external_experienced",
+        fetch_details=False,
+        client=httpx.Client(transport=httpx.MockTransport(posted_handler)),
+        now_utc=now,
+    ).fetch_jobs()
+    expected_5d = (now - timedelta(days=5)).isoformat().replace("+00:00", "Z")
+    assert wd_jobs[0].published_at_raw == expected_5d
+    assert wd_jobs[1].published_at_raw == now.isoformat().replace("+00:00", "Z")
+
+    for status, expected_cat in (
+        (401, "access_denied"),
+        (403, "access_denied"),
+        (429, "rate_limit"),
+    ):
+        err_client = httpx.Client(
+            transport=httpx.MockTransport(lambda req, s=status: httpx.Response(s, text="blocked"))
+        )
+        with pytest.raises(DiscoverySourceError) as exc_info:
+            WorkdayAdapter(
+                "adobe.wd5.myworkdayjobs.com",
+                "adobe",
+                "external_experienced",
+                client=err_client,
+            ).fetch_jobs()
+        assert exc_info.value.category == expected_cat
+        assert exc_info.value.status_code == status
+
+
+def test_adzuna_adapter_parses_inr_lpa_and_scrubs_secrets() -> None:
+    captured_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_urls.append(str(request.url))
+        assert request.url.params["app_id"] == "secret-id-123"
+        assert request.url.params["app_key"] == "secret-key-xyz"
+        assert request.url.params["what"] == "devops"
+        assert request.url.params["where"] == "Bengaluru"
+        assert request.url.params["max_days_old"] == "7"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "id": "adz-1",
+                        "title": "Senior DevOps Engineer",
+                        "company": {"display_name": "CloudNine India"},
+                        "location": {"display_name": "Bengaluru, Karnataka"},
+                        "description": "Manage AWS EKS and Terraform.",
+                        "redirect_url": "https://www.adzuna.in/land/ad/12345",
+                        "created": "2026-12-13T10:00:00Z",
+                        "salary_min": 1800000,
+                        "salary_max": 2800000,
+                        "contract_time": "full_time",
+                        "contract_type": "permanent",
+                    },
+                    {
+                        "id": "adz-2",
+                        "title": "Platform Engineer",
+                        "company": {"display_name": "InfraCo"},
+                        "location": {"display_name": "Pune, Maharashtra"},
+                        "description": "Kubernetes and Go.",
+                        "redirect_url": "https://www.adzuna.in/land/ad/67890",
+                        "created": "2026-12-13T12:00:00Z",
+                        "salary_min": 5000,
+                        "salary_max": 2400000,
+                    },
+                ]
+            },
+        )
+
+    adapter = AdzunaIndiaAdapter(
+        app_id="secret-id-123",
+        app_key="secret-key-xyz",
+        query="devops",
+        where="Bengaluru",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    assert adapter.fetch_jobs(limit=0) == []
+
+    jobs = adapter.fetch_jobs(limit=2)
+    assert len(jobs) == 2
+    assert "api.adzuna.com/v1/api/jobs/in/search/1" in captured_urls[0]
+    assert jobs[0].salary_raw == "18.0 - 28.0 LPA"
+    assert jobs[0].employment_type == "full_time / permanent"
+    assert "secret-id-123" not in jobs[0].source_url
+    assert "secret-key-xyz" not in str(jobs[0].raw_payload)
+    assert jobs[1].salary_raw == "Up to 24.0 LPA"
+
+    with pytest.raises(ValueError, match="app_id"):
+        AdzunaIndiaAdapter(app_id="", app_key="k")
+
+    # Verify httpx ConnectError containing credential params does NOT leak secrets
+    def leak_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"Failed connecting to {request.url}", request=request)
+
+    err_adapter = AdzunaIndiaAdapter(
+        app_id="secret-id-123",
+        app_key="secret-key-xyz",
+        client=httpx.Client(transport=httpx.MockTransport(leak_handler)),
+    )
+    with pytest.raises(DiscoverySourceError) as conn_exc:
+        err_adapter.fetch_jobs()
+    assert conn_exc.value.category == "connection_error"
+    assert "secret-id-123" not in conn_exc.value.message
+    assert "secret-key-xyz" not in conn_exc.value.message
+
+    for status, expected_cat in (
+        (401, "access_denied"),
+        (403, "access_denied"),
+        (429, "rate_limit"),
+    ):
+        status_client = httpx.Client(
+            transport=httpx.MockTransport(lambda req, s=status: httpx.Response(s, text="denied"))
+        )
+        with pytest.raises(DiscoverySourceError) as status_exc:
+            AdzunaIndiaAdapter(
+                app_id="secret-id-123",
+                app_key="secret-key-xyz",
+                client=status_client,
+            ).fetch_jobs()
+        assert status_exc.value.category == expected_cat
+        assert status_exc.value.status_code == status
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_category"),
+    [
+        (429, "rate_limit"),
+        (403, "access_denied"),
+        (401, "access_denied"),
+    ],
+)
+def test_workday_detail_abort_on_rate_limit_or_access_denied(
+    status_code: int,
+    expected_category: str,
+) -> None:
+    detail_calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={
+                    "jobPostings": [
+                        {
+                            "title": "DevOps 1",
+                            "externalPath": "/job/Bengaluru/DevOps_1",
+                            "locationsText": "Bengaluru, India",
+                            "postedOn": "Posted Today",
+                        },
+                        {
+                            "title": "DevOps 2",
+                            "externalPath": "/job/Bengaluru/DevOps_2",
+                            "locationsText": "Bengaluru, India",
+                            "postedOn": "Posted Today",
+                        },
+                    ]
+                },
+            )
+        detail_calls.append(str(request.url))
+        return httpx.Response(status_code, text="blocked")
+
+    adapter = WorkdayAdapter(
+        "nvidia.wd5.myworkdayjobs.com",
+        "nvidia",
+        "NVIDIAExternalCareerSite",
+        fetch_details=True,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    with pytest.raises(DiscoverySourceError) as exc_info:
+        adapter.fetch_jobs()
+
+    assert exc_info.value.category == expected_category
+    assert exc_info.value.status_code == status_code
+    assert len(detail_calls) == 1
+
+
+def test_workday_rejects_malformed_external_paths_and_non_https_redirects() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "jobPostings": [
+                    {
+                        "title": "Null Byte",
+                        "externalPath": "/job/DevOps\x00",
+                        "locationsText": "Bengaluru, India",
+                    },
+                    {
+                        "title": "Encoded Traversal",
+                        "externalPath": "/%2e%2e/secret",
+                        "locationsText": "Bengaluru, India",
+                    },
+                    {
+                        "title": "Protocol Relative",
+                        "externalPath": "//evil.com/x",
+                        "locationsText": "Bengaluru, India",
+                    },
+                    {
+                        "title": "Query Injection",
+                        "externalPath": "/job/DevOps?q=1",
+                        "locationsText": "Bengaluru, India",
+                    },
+                    {
+                        "title": "Backslash Path",
+                        "externalPath": "/job\\secret",
+                        "locationsText": "Bengaluru, India",
+                    },
+                    {
+                        "title": "Valid Job",
+                        "externalPath": "/job/Bengaluru/SRE_1",
+                        "locationsText": "Bengaluru, India",
+                        "postedOn": "Posted Today",
+                    },
+                ]
+            },
+        )
+
+    jobs = WorkdayAdapter(
+        "nvidia.wd5.myworkdayjobs.com",
+        "nvidia",
+        "NVIDIAExternalCareerSite",
+        fetch_details=False,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    ).fetch_jobs()
+    assert len(jobs) == 1
+    assert jobs[0].title == "Valid Job"
+
+    # Non-HTTPS redirect target must be blocked before following
+    def redirect_handler(request: httpx.Request) -> httpx.Response:
+        if "insecure" in str(request.url):
+            raise AssertionError("Should never follow non-HTTPS redirect")
+        return httpx.Response(302, headers={"Location": "http://insecure.example.com/jobs"})
+
+    with pytest.raises(DiscoverySourceError) as redir_exc:
+        WorkdayAdapter(
+            "nvidia.wd5.myworkdayjobs.com",
+            "nvidia",
+            "NVIDIAExternalCareerSite",
+            client=httpx.Client(transport=httpx.MockTransport(redirect_handler)),
+        ).fetch_jobs()
+    assert redir_exc.value.category == "invalid_url"
+
+    # InvalidURL raised by httpx is translated to DiscoverySourceError(category="invalid_url")
+    def bad_url_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.InvalidURL("bad url")
+
+    with pytest.raises(DiscoverySourceError) as inv_exc:
+        GreenhouseAdapter(
+            "acme",
+            client=httpx.Client(transport=httpx.MockTransport(bad_url_handler)),
+        ).fetch_jobs()
+    assert inv_exc.value.category == "invalid_url"
+
+
+def test_adzuna_recursive_payload_scrubbing_and_redirect_blocking() -> None:
+    app_id = "id+slash/123"
+    app_key = "key=secret&99"
+    from urllib.parse import quote, quote_plus
+
+    q_id = quote(app_id, safe="")
+    qp_key = quote_plus(app_key)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "id": "adz-nested",
+                        "title": "DevOps Engineer",
+                        "company": {"display_name": "Acme"},
+                        "location": {"display_name": "Bengaluru"},
+                        "description": "AWS & Kubernetes",
+                        "redirect_url": (
+                            f"https://www.adzuna.in/land/ad/1?app_id={q_id}&app_key={qp_key}"
+                        ),
+                        "created": "2026-12-14T10:00:00Z",
+                        "app_id": app_id,
+                        "nested": {
+                            "echo_url": f"https://api.adzuna.com/x?app_id={app_id}&app_key={app_key}",
+                            "items": [f"token={q_id}", f"other={qp_key}"],
+                        },
+                    }
+                ]
+            },
+        )
+
+    jobs = AdzunaIndiaAdapter(
+        app_id=app_id,
+        app_key=app_key,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    ).fetch_jobs()
+    assert len(jobs) == 1
+    payload_str = str(jobs[0].raw_payload)
+    for leaked in (app_id, app_key, q_id, qp_key):
+        assert leaked not in jobs[0].source_url
+        assert leaked not in payload_str
+    assert "app_id" not in jobs[0].raw_payload
+
+    # Redirect must NOT be followed (prevents forwarding app_id/app_key query creds)
+    calls: list[str] = []
+
+    def redirect_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://evil.example.com/steal"})
+
+    with pytest.raises(DiscoverySourceError) as exc_info:
+        AdzunaIndiaAdapter(
+            app_id=app_id,
+            app_key=app_key,
+            client=httpx.Client(transport=httpx.MockTransport(redirect_handler)),
+        ).fetch_jobs()
+    assert exc_info.value.category == "redirect_blocked"
+    assert exc_info.value.status_code == 302
+    assert len(calls) == 1

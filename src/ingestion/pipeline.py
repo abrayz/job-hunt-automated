@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from core.config import load_yaml_config
 from core.contracts import NormalizedJob, utc_now_iso
 from database.repositories.jobs import JobRepository
 from discovery import (
+    AdzunaIndiaAdapter,
     AshbyAdapter,
     DiscoverySourceError,
     GreenhouseAdapter,
@@ -24,6 +26,7 @@ from discovery import (
     RemotiveAdapter,
     SmartRecruitersAdapter,
     WorkableAdapter,
+    WorkdayAdapter,
 )
 from normalisation import (
     is_excluded_company,
@@ -35,10 +38,15 @@ from normalisation import (
 
 logger = logging.getLogger("job_hunt.ingestion")
 
+_ATS_PLATFORMS = frozenset(
+    {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "workday"}
+)
+
 
 class FreshnessConfig(BaseModel):
     default_recent_hours: float = 24.0
     max_age_hours: float = 168.0
+    ats_max_age_hours: float = 336.0
 
 
 class HttpClientDefaults(BaseModel):
@@ -55,11 +63,20 @@ class SourceConfig(BaseModel):
     board_name: str | None = None
     company_id: str | None = None
     subdomain: str | None = None
+    host: str | None = None
+    tenant: str | None = None
+    site: str | None = None
+    search_text: str = ""
+    applied_facets: dict[str, list[str]] | None = None
+    fetch_details: bool = True
     query: str | None = None
+    where: str | None = None
+    max_days_old: int = 7
     country: str | None = None
     category: str = "devops-sysadmin"
     company_name: str | None = None
     ats_platform: str | None = None
+    max_age_hours: float | None = None
     timeout_seconds: float | None = None
     user_agent: str | None = None
 
@@ -112,96 +129,130 @@ def build_adapters_from_config(
         ua = src.user_agent or config.http.user_agent
         kind = src.adapter.strip().lower()
 
+        adapter: JobSourceAdapter
         if kind == "greenhouse":
             if not src.board_token:
                 raise ValueError(f"Source '{src.name}' missing required 'board_token'")
-            adapters.append(
-                GreenhouseAdapter(
-                    src.board_token,
-                    company_name=src.company_name,
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
-                )
+            adapter = GreenhouseAdapter(
+                src.board_token,
+                company_name=src.company_name,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         elif kind == "lever":
             if not src.company_slug:
                 raise ValueError(f"Source '{src.name}' missing required 'company_slug'")
-            adapters.append(
-                LeverAdapter(
-                    src.company_slug,
-                    company_name=src.company_name,
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
-                )
+            adapter = LeverAdapter(
+                src.company_slug,
+                company_name=src.company_name,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         elif kind == "ashby":
             if not src.board_name:
                 raise ValueError(f"Source '{src.name}' missing required 'board_name'")
-            adapters.append(
-                AshbyAdapter(
-                    src.board_name,
-                    company_name=src.company_name,
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
-                )
+            adapter = AshbyAdapter(
+                src.board_name,
+                company_name=src.company_name,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         elif kind == "remotive":
-            adapters.append(
-                RemotiveAdapter(
-                    category=src.category,
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
-                )
+            adapter = RemotiveAdapter(
+                category=src.category,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         elif kind == "himalayas":
-            adapters.append(
-                HimalayasAdapter(
-                    query=src.query or "devops",
-                    country=src.country or "India",
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
-                )
+            adapter = HimalayasAdapter(
+                query=src.query or "devops",
+                country=src.country or "India",
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         elif kind == "smartrecruiters":
             if not src.company_id:
                 raise ValueError(f"Source '{src.name}' missing required 'company_id'")
-            adapters.append(
-                SmartRecruitersAdapter(
-                    src.company_id,
-                    query=src.query,
-                    country=src.country if src.country is not None else "in",
-                    company_name=src.company_name,
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
-                )
+            adapter = SmartRecruitersAdapter(
+                src.company_id,
+                query=src.query,
+                country=src.country if src.country is not None else "in",
+                company_name=src.company_name,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         elif kind == "workable":
             if not src.subdomain:
                 raise ValueError(f"Source '{src.name}' missing required 'subdomain'")
-            adapters.append(
-                WorkableAdapter(
-                    src.subdomain,
-                    company_name=src.company_name,
-                    source_name=src.name,
-                    client=client,
-                    timeout_seconds=timeout,
-                    user_agent=ua,
+            adapter = WorkableAdapter(
+                src.subdomain,
+                company_name=src.company_name,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
+            )
+        elif kind == "workday":
+            if not src.host or not src.tenant or not src.site:
+                raise ValueError(
+                    f"Source '{src.name}' missing required 'host', 'tenant', or 'site'"
                 )
+            adapter = WorkdayAdapter(
+                src.host,
+                src.tenant,
+                src.site,
+                search_text=src.search_text,
+                applied_facets=src.applied_facets,
+                fetch_details=src.fetch_details,
+                company_name=src.company_name,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
+            )
+        elif kind == "adzuna":
+            app_id = (os.getenv("ADZUNA_APP_ID") or "").strip()
+            app_key = (os.getenv("ADZUNA_APP_KEY") or "").strip()
+            if not app_id or not app_key:
+                logger.info(
+                    "Skipping Adzuna source '%s': ADZUNA_APP_ID/ADZUNA_APP_KEY not configured",
+                    src.name,
+                )
+                continue
+            adapter = AdzunaIndiaAdapter(
+                app_id=app_id,
+                app_key=app_key,
+                query=src.query or "devops",
+                where=src.where,
+                max_days_old=src.max_days_old,
+                source_name=src.name,
+                client=client,
+                timeout_seconds=timeout,
+                user_agent=ua,
             )
         else:
             raise ValueError(f"Unsupported discovery adapter '{src.adapter}' for '{src.name}'")
+
+        if src.max_age_hours is not None:
+            adapter.max_age_hours = src.max_age_hours
+        elif adapter.ats_platform in _ATS_PLATFORMS:
+            adapter.max_age_hours = config.freshness.ats_max_age_hours
+        else:
+            adapter.max_age_hours = None
+
+        adapters.append(adapter)
     return adapters
 
 
@@ -230,17 +281,21 @@ class DiscoveryPipeline:
             raise ValueError("job_repository is required when dry_run=False")
 
         summary = DiscoveryRunSummary(dry_run=dry_run)
-        age_limit = (
-            recent_hours
-            if recent_hours is not None
-            else self.config.freshness.max_age_hours
-        )
         run_ts = (
             now_utc.isoformat().replace("+00:00", "Z") if now_utc is not None else utc_now_iso()
         )
         dry_seen_sources: dict[str, set[tuple[str, str]]] = {}
 
         for adapter in self.adapters:
+            age_limit = (
+                recent_hours
+                if recent_hours is not None
+                else (
+                    adapter.max_age_hours
+                    if adapter.max_age_hours is not None
+                    else self.config.freshness.max_age_hours
+                )
+            )
             try:
                 raw_listings = adapter.fetch_jobs(limit=max_per_source)
             except DiscoverySourceError as exc:

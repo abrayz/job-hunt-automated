@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import httpx
 
 from discovery.base import DiscoverySourceError, JobSourceAdapter, RawJobListing
+from normalisation.normalizer import parse_utc_timestamp
 
 
 class GreenhouseAdapter(JobSourceAdapter):
@@ -62,7 +64,10 @@ class GreenhouseAdapter(JobSourceAdapter):
                 if isinstance(location_obj, dict)
                 else None
             )
-            published_raw = item.get("first_published") or item.get("updated_at")
+            published_raw = _pick_latest_greenhouse_timestamp(
+                item.get("updated_at"),
+                item.get("first_published"),
+            )
             company = str(item.get("company_name") or self.company_name).strip()
             work_mode_hint = _extract_greenhouse_work_mode(item)
 
@@ -97,6 +102,29 @@ def _extract_greenhouse_metadata(item: dict[str, Any], target_name: str) -> str 
         if name == target_name and entry.get("value"):
             return str(entry["value"]).strip()
     return None
+
+
+def _pick_latest_greenhouse_timestamp(updated_at: Any, first_published: Any) -> str | None:
+    """Return the more recent timestamp between updated_at and first_published."""
+    candidates: list[tuple[datetime, str]] = []
+    fallback: str | None = None
+    for raw in (updated_at, first_published):
+        if raw is None:
+            continue
+        raw_str = str(raw).strip()
+        if not raw_str:
+            continue
+        if fallback is None:
+            fallback = raw_str
+        parsed_iso = parse_utc_timestamp(raw_str)
+        if parsed_iso is not None:
+            dt = datetime.fromisoformat(parsed_iso[:-1] + "+00:00")
+            candidates.append((dt, raw_str))
+
+    if candidates:
+        candidates.sort(key=lambda pair: pair[0], reverse=True)
+        return candidates[0][1]
+    return fallback
 
 
 def _extract_greenhouse_work_mode(item: dict[str, Any]) -> str | None:

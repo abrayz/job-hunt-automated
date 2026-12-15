@@ -20,6 +20,7 @@ from core.contracts import (
     WorkMode,
 )
 from core.logging import SecretRedactingFilter, configure_logging
+from core.timestamps import parse_utc_timestamp
 
 __all__ = [
     "AIProviderName",
@@ -44,4 +45,5 @@ __all__ = [
     "expand_env_placeholders",
     "load_app_settings",
     "load_yaml_config",
+    "parse_utc_timestamp",
 ]

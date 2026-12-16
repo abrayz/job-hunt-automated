@@ -1,8 +1,8 @@
 # PROJECT_STATUS.md
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
-**Last Updated:** 2026-12-15  
-**Current Phase:** Phase 6 Core (Approval Queue, Manual Submission Tracking & Lineage) Complete (`main` @ `d2bd13a85aede78d77810ca8fb2ec70e13574154`); Phase 6b (`TR-010`/`TR-017`/`TR-018`) & Phase 7 (Evaluation & Governance) in progress
+**Last Updated:** 2026-12-16  
+**Current Phase:** Phases 1–7 Complete on `main` (Phase 6b `TR-010`/`TR-017`/`TR-018` merged at `7581a4edfa4ce5cf53758bac1b5ab579eeeaae1f`; Phase 7 Evaluation & Governance merged at `8ae5a7dd47216973703bd40d4ecdc97b8c1ca2b0`)
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
 - **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
-- **Active Branch:** `main` (Phase 6 Core `feature/approval-tracking` integrated at `d2bd13a85aede78d77810ca8fb2ec70e13574154`)
+- **Active Branch:** `main` (Phases 1–7 integrated; latest merge `8ae5a7dd47216973703bd40d4ecdc97b8c1ca2b0`)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
 - **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
@@ -49,8 +49,8 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 13 test modules, `113 passed` via `.\.venv\Scripts\pytest -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 17 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import tests using mocked HTTP and in-memory/tmp SQLite)
-  - `.\.venv\Scripts\ruff check src tests scripts`: `All checks passed!`
+  - 15 test modules, `128 passed` via `.\.venv\Scripts\pytest.exe -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 17 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 6 Phase 6b localhost API/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback tests using mocked HTTP and in-memory/tmp SQLite)
+  - `.\.venv\Scripts\ruff.exe check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
   - `src/discovery/`: `JobSourceAdapter`, `RawJobListing`, `DiscoverySourceError`, and 7 adapters (`GreenhouseAdapter`, `LeverAdapter`, `AshbyAdapter`, `RemotiveAdapter`, `HimalayasAdapter`, `SmartRecruitersAdapter`, `WorkableAdapter`) with explicit no-bypass abort on HTTP `401`/`403` and `rate_limit` classification on `429`.
@@ -76,8 +76,18 @@
   - `src/core/timestamps.py`: shared `parse_utc_timestamp()` extracted from `src/normalisation/normalizer.py` (re-exported for backwards compatibility; imported cleanly by `src/discovery/{greenhouse,workday}.py` to eliminate circular import).
   - `src/database/repositories/applications.py`: `ApplicationRepository` with atomic transactions, `ApprovalGateError`/`DuplicateApplicationError`/`InvalidStatusTransitionError`, package-and-selected-version validation gates, `reject_package()`, manual-only `record_manual_submission()`, strict state machine (`approved -> submitted -> interview -> offer -> closed`), separated `application_feedback` (`candidate_preference`, `candidate_decision`, `employer_outcome`), and isolated correlation-chain `get_application_lineage()`.
   - `src/applications/approval.py`, `src/applications/tracker.py`, `scripts/approval_queue.py`, `scripts/track_application.py`: `ApprovalQueueService`, `ApplicationTrackerService`, and PII-free operator CLIs loading `.env` before `configure_logging`.
+- **Phase 6b Deliverables (`feature/n8n-workflows` merged at `7581a4edfa4ce5cf53758bac1b5ab579eeeaae1f`, completing `TR-010`, `TR-017`, `TR-018`):**
+  - `src/api/{__init__.py,auth.py,server.py}` & `scripts/run_api_server.py`: loopback-only `ThreadingHTTPServer` (`127.0.0.1` / `localhost` / `::1` with `AF_INET6`), constant-time Bearer token auth (`hmac.compare_digest`), 1 MiB body limit (`413` + `Connection: close`), `Transfer-Encoding` & non-finite JSON rejection, `_LockedJobRepository` concurrency isolation, and endpoints for discovery, email alerts, matching, approval queue, applications/lineage, recruiter replies, `/ai/performance`, and `/ai/routing`.
+  - `src/ingestion/email_alerts.py` & `src/ingestion/__init__.py`: ToS-compliant Gmail alert parser (`EmailAlertPayload`, card-isolated HTML anchor extraction, CRLF/control-char URL filtering) and recruiter-reply classifier/tracker (`RecruiterReplyPayload`, rejection-before-interview/offer precedence, active-submitted-only matching, `[msg:<id>]` idempotency).
+  - `workflows/n8n/{01_scheduled_discovery_and_matching,02_gmail_job_alerts_ingestion,03_gmail_recruiter_reply_tracker,04_telegram_human_approval_queue}.json` & `workflows/n8n/README.md`: sanitised n8n 2.x exports using `httpBearerAuth` credentials, V2 `filter` schemas (`options.version: 2`), fail-closed Telegram `chat.id`/`from.id` + `callback_query.data` regex gating, and zero `executeCommand` nodes or hardcoded secrets.
+  - `.env.example` & `src/core/logging.py`: added `LOCAL_API_HOST`, `LOCAL_API_PORT`, `LOCAL_API_TOKEN`, `TELEGRAM_CHAT_ID` placeholders and `LOCAL_API_TOKEN` redaction in `SecretRedactingFilter`.
+- **Phase 7 Deliverables (`feature/ai-routing` merged at `8ae5a7dd47216973703bd40d4ecdc97b8c1ca2b0`):**
+  - `config/evaluations/devops_india_v1.yaml`: zero-PII synthetic India DevOps/Cloud/Platform/SRE benchmark dataset (`dataset_version: "1.0.0"`, `14` samples across `job_classification`, `skill_extraction`, `job_matching`, and `resume_validation`).
+  - `src/ai/evaluation.py` & `src/ai/__init__.py`: `EvaluationHarness`, deterministic per-task evaluators, prompt-injection defense checks, and honest `None` preservation for unavailable token/cost/technical-failure metrics.
+  - `src/ai/governance.py` & extended `src/database/repositories/ai_runs.py`: `RoutingGovernanceService`, atomic baseline snapshot + proposal approval/rejection (`pending_approval` -> `approved`/`rejected`), technical-failure inflation guard (`cand_scored >= baseline_scored`), `system_events` audit entries, and `rollback_routing_version` restoring versioned `config_json` metadata.
+  - `scripts/run_evaluation.py` & `scripts/manage_routing.py`: offline-by-default evaluation CLI (requires explicit `--live` to call external APIs; `--dry-run` verified) and routing management CLI (`proposals`, `history`, `approve`, `reject`, `rollback`).
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
-  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, `Approved`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-014`).
+  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-008`, `TR-011`–`TR-014`, `TR-019`).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
   - `.agents/skills/project-lifecycle/SKILL.md`: Reusable start/completion, baseline-commit tracking, partial-implementation, and verification skill.
   - `.agents/hooks.json` & `.agents/hooks/doc_lifecycle_hook.py`: Native Antigravity `SessionStart`, `PreInvocation` (debounced), and `Stop` (anti-loop) hooks distinguishing application-code changes from documentation-only changes.
@@ -94,5 +104,6 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. Build **Phase 6b (`TR-010` localhost Python HTTP service, `TR-017` n8n Gmail alert/reply ingestion, `TR-018` Telegram approval notifications on `feature/n8n-workflows`)** and **Phase 7 (Evaluation datasets, cross-model comparison harness & human-approved routing governance on `feature/ai-routing`)** in isolated worktrees.
-2. Run controlled live evaluation benchmark (`TR-008`) to finalize `.env` model assignments and enter **Phase 8 (Continuous Improvement)**.
+1. Run a controlled `--live` Phase 7 evaluation benchmark (`TR-008`) to finalize `.env` / `config/model_routing.yaml` task model assignments (pending user decisions on workflow importance weights and Gemini billing tier).
+2. Configure n8n 2.x credentials (`Local Python API Bearer Auth`, Gmail OAuth2, Telegram Bot, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, `LOCAL_API_TOKEN`, `TELEGRAM_CHAT_ID`) per `workflows/n8n/README.md` and verify live workflow execution.
+3. Prioritize remaining pending/deferred `TECHNICAL_RECOMMENDATIONS.md` items (`TR-001`–`TR-007`, `TR-011`–`TR-014`, `TR-019`) and enter **Phase 8 (Continuous Improvement)**.

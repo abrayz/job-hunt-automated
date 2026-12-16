@@ -1,0 +1,119 @@
+{
+  "name": "03 - Gmail Recruiter Reply Outcome Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "filters": {
+          "q": "subject:(interview OR application OR assessment OR offer OR recruiter) -from:(jobalerts-noreply@linkedin.com OR job-alerts@naukri.com)"
+        },
+        "simple": false
+      },
+      "id": "gmail-reply-trigger-03",
+      "name": "Gmail Recruiter Reply Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Gmail OAuth2 Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/applications/recruiter-reply",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender: $json.from?.text || '', subject: $json.subject || '', body_text: $json.text || '', body_html: $json.html || '', received_at_utc: $json.date || null, message_id: $json.id || null, candidate_id: 'default_candidate' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-reply-outcome-03",
+      "name": "Record Recruiter Outcome",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-matched-03",
+              "leftValue": "={{$json.matched}}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-matched-reply-03",
+      "name": "If Application Matched",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "=Recruiter Reply Recorded:\nApplication: {{$json.application_id}}\nSignal: {{$json.classification.signal}}\nOutcome: {{$json.classification.employer_response_status}}\nCurrent Status: {{$json.updated_status}}"
+      },
+      "id": "telegram-reply-alert-03",
+      "name": "Notify Recruiter Update",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [980, 220],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Recruiter Reply Trigger": {
+      "main": [[{"node": "Record Recruiter Outcome", "type": "main", "index": 0}]]
+    },
+    "Record Recruiter Outcome": {
+      "main": [[{"node": "If Application Matched", "type": "main", "index": 0}]]
+    },
+    "If Application Matched": {
+      "main": [[{"node": "Notify Recruiter Update", "type": "main", "index": 0}], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["job-hunt", "gmail", "tracking"]
+}

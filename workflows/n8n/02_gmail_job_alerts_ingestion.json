@@ -1,0 +1,66 @@
+{
+  "name": "02 - Gmail Job Alerts Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "filters": {
+          "q": "label:\"Job Alerts\""
+        },
+        "simple": false
+      },
+      "id": "gmail-alerts-trigger-02",
+      "name": "Gmail Job Alerts Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Gmail OAuth2 Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/ingestion/email-alert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender: $json.from?.text || '', subject: $json.subject || '', body_text: $json.text || '', body_html: $json.html || '', received_at_utc: $json.date || null, message_id: $json.id || null }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-ingest-email-02",
+      "name": "Ingest Job Alert Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Job Alerts Trigger": {
+      "main": [[{"node": "Ingest Job Alert Email", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["job-hunt", "gmail", "ingestion"]
+}

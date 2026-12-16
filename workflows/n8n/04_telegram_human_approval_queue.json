@@ -1,0 +1,288 @@
+{
+  "name": "04 - Telegram Human Approval Queue",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-04",
+      "name": "Manual Review Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 200]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8787/approval-queue?candidate_id=default_candidate&status=pending_approval&limit=10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-list-queue-04",
+      "name": "Fetch Pending Packages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 200],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "id": "split-items-04",
+      "name": "Split Review Cards",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "=Approval Review [{{$json.package_id}}]\nCompany: {{$json.company_name}}\nRole: {{$json.job_title}}\nScore: {{$json.overall_score ?? 'n/a'}}\nValidation Passed: {{$json.factual_validation_passed}}\nPrimary Focus: {{$json.primary_positioning_focus}}\nAlternative Focus: {{$json.alternative_positioning_focus}}\nApply Link: {{$json.primary_url}}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve (Primary)",
+                    "additionalFields": {
+                      "callback_data": "=approve_primary:{{$json.package_id}}"
+                    }
+                  },
+                  {
+                    "text": "Approve (Alt)",
+                    "additionalFields": {
+                      "callback_data": "=approve_alternative:{{$json.package_id}}"
+                    }
+                  },
+                  {
+                    "text": "Reject",
+                    "additionalFields": {
+                      "callback_data": "=reject:{{$json.package_id}}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "telegram-send-card-04",
+      "name": "Send Approval Card",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [920, 200],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": ["callback_query"]
+      },
+      "id": "telegram-callback-04",
+      "name": "Telegram Button Callback",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 480],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-auth-chat-04",
+              "leftValue": "={{String($json.callback_query?.message?.chat?.id ?? $json.callback_query?.from?.id ?? '')}}",
+              "rightValue": "={{String($env.TELEGRAM_CHAT_ID)}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-valid-data-04",
+              "leftValue": "={{String($json.callback_query?.data ?? '')}}",
+              "rightValue": "^(approve_primary|approve_alternative|reject):pkg_[0-9a-f]+$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-authorized-callback-04",
+      "name": "If Authorized Callback",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [440, 480]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-approve-04",
+              "leftValue": "={{String($json.callback_query.data)}}",
+              "rightValue": "approve_",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-approve-callback-04",
+      "name": "If Human Approved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 480]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-reject-04",
+              "leftValue": "={{String($json.callback_query.data)}}",
+              "rightValue": "reject:",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-reject-callback-04",
+      "name": "If Human Rejected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [920, 600]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8787/approval-queue/{{$json.callback_query.data.split(':')[1]}}/approve",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ approved_by: 'telegram_user', resume_choice: $json.callback_query.data.startsWith('approve_alternative:') ? 'alternative' : 'primary' }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-approve-04",
+      "name": "Approve Package in Python",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 380],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8787/approval-queue/{{$json.callback_query.data.split(':')[1]}}/reject",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"rejected_by\": \"telegram_user\",\n  \"rejection_reason\": \"Rejected via Telegram approval button\"\n}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-reject-04",
+      "name": "Reject Package in Python",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 560],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Review Trigger": {
+      "main": [[{"node": "Fetch Pending Packages", "type": "main", "index": 0}]]
+    },
+    "Fetch Pending Packages": {
+      "main": [[{"node": "Split Review Cards", "type": "main", "index": 0}]]
+    },
+    "Split Review Cards": {
+      "main": [[{"node": "Send Approval Card", "type": "main", "index": 0}]]
+    },
+    "Telegram Button Callback": {
+      "main": [[{"node": "If Authorized Callback", "type": "main", "index": 0}]]
+    },
+    "If Authorized Callback": {
+      "main": [[{"node": "If Human Approved", "type": "main", "index": 0}], []]
+    },
+    "If Human Approved": {
+      "main": [
+        [{"node": "Approve Package in Python", "type": "main", "index": 0}],
+        [{"node": "If Human Rejected", "type": "main", "index": 0}]
+      ]
+    },
+    "If Human Rejected": {
+      "main": [
+        [{"node": "Reject Package in Python", "type": "main", "index": 0}],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["job-hunt", "telegram", "approval-gate"]
+}

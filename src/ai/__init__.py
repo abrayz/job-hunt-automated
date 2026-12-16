@@ -1,5 +1,6 @@
 """Model-agnostic AI provider abstraction, task routing, pricing, and performance tracking."""
 
+from ai.budget import BudgetConfig, BudgetGuard
 from ai.evaluation import (
     CandidateModelSpec,
     EvaluationDataset,
@@ -17,6 +18,8 @@ from ai.exceptions import (
     AIProviderError,
     AllProvidersFailedError,
     AuthenticationError,
+    BudgetExceededError,
+    CreditDepletedError,
     InvalidAPIKeyError,
     InvalidRequestError,
     ProviderConnectionError,
@@ -39,14 +42,24 @@ from ai.providers import (
     ProviderRegistry,
 )
 from ai.registry import ModelEntry, ModelRegistry
-from ai.router import ProviderModelTarget, RoutingConfig, TaskRouteConfig, TaskRouter
+from ai.router import (
+    ProviderModelTarget,
+    QualityEscalationConfig,
+    RoutingConfig,
+    TaskRouteConfig,
+    TaskRouter,
+)
 from ai.validation import OutputValidator, ValidationResult
 
 __all__ = [
     "AIProviderError",
     "AllProvidersFailedError",
     "AuthenticationError",
+    "BudgetConfig",
+    "BudgetExceededError",
+    "BudgetGuard",
     "CandidateModelSpec",
+    "CreditDepletedError",
     "EvaluationDataset",
     "EvaluationHarness",
     "EvaluationReport",
@@ -69,6 +82,7 @@ __all__ = [
     "ProviderRegistry",
     "ProviderServerError",
     "ProviderTimeoutError",
+    "QualityEscalationConfig",
     "QuotaExhaustedError",
     "RateLimitError",
     "RoutingConfig",

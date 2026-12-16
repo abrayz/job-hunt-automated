@@ -1,11 +1,11 @@
-pricing_version: "1.0.0"
+pricing_version: "1.1.0"
 default_currency: "USD"
 
-# Dated, versioned pricing table for cost estimation.
-# OpenRouter rates recorded from live /api/v1/models on 2026-12-09.
-# Gemini pricing is intentionally omitted until verified against official Gemini billing docs
-# (missing rates remain CostType.UNAVAILABLE rather than invented).
+# Dated, versioned pricing table for honest cost estimation (TR-006, TR-012).
+# 2026-12-09 OpenRouter rates are closed at 2026-12-16T00:00:00Z;
+# 2026-12-16 rates reflect live OpenRouter /api/v1/models and official Gemini Paid Tier rates.
 rates:
+  # --- 2026-12-09 Historical Window ---
   - provider: openrouter
     model_id: "nvidia/nemotron-3.5-super-vl:free"
     effective_from_utc: "2026-12-09T00:00:00Z"
@@ -14,27 +14,27 @@ rates:
     output_cost_per_1m: 0.0
     currency: "USD"
     is_free_tier: true
-    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+    notes: "OpenRouter /api/v1/models (:free tier)"
 
   - provider: openrouter
     model_id: "meta/muse-ember-1.1:free"
     effective_from_utc: "2026-12-09T00:00:00Z"
-    effective_to_utc: null
+    effective_to_utc: "2026-12-16T00:00:00Z"
     input_cost_per_1m: 0.0
     output_cost_per_1m: 0.0
     currency: "USD"
     is_free_tier: true
-    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+    notes: "OpenRouter /api/v1/models 2026-12-09 (retired from :free catalog by 2026-12-16)"
 
   - provider: openrouter
     model_id: "particle-ai/particle-1:free"
     effective_from_utc: "2026-12-09T00:00:00Z"
-    effective_to_utc: null
+    effective_to_utc: "2026-12-16T00:00:00Z"
     input_cost_per_1m: 0.0
     output_cost_per_1m: 0.0
     currency: "USD"
     is_free_tier: true
-    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+    notes: "OpenRouter /api/v1/models 2026-12-09 (retired from :free catalog by 2026-12-16)"
 
   - provider: openrouter
     model_id: "recursive/flint-v1.1:free"
@@ -44,12 +44,12 @@ rates:
     output_cost_per_1m: 0.0
     currency: "USD"
     is_free_tier: true
-    notes: "OpenRouter /api/v1/models 2026-12-09 (:free tier)"
+    notes: "OpenRouter /api/v1/models (:free tier)"
 
   - provider: openrouter
     model_id: "deepseek/deepseek-v4.1-flash"
     effective_from_utc: "2026-12-09T00:00:00Z"
-    effective_to_utc: null
+    effective_to_utc: "2026-12-16T00:00:00Z"
     input_cost_per_1m: 0.12
     output_cost_per_1m: 0.48
     currency: "USD"
@@ -59,7 +59,7 @@ rates:
   - provider: openrouter
     model_id: "deepseek/deepseek-v4.1-flash-1017"
     effective_from_utc: "2026-12-09T00:00:00Z"
-    effective_to_utc: null
+    effective_to_utc: "2026-12-16T00:00:00Z"
     input_cost_per_1m: 0.02
     output_cost_per_1m: 0.20
     currency: "USD"
@@ -74,14 +74,106 @@ rates:
     output_cost_per_1m: 0.42
     currency: "USD"
     is_free_tier: false
-    notes: "OpenRouter /api/v1/models 2026-12-09"
+    notes: "OpenRouter /api/v1/models 2026-12-09 & 2026-12-16"
 
   - provider: openrouter
     model_id: "deepseek/deepseek-chat"
     effective_from_utc: "2026-12-09T00:00:00Z"
-    effective_to_utc: null
+    effective_to_utc: "2026-12-16T00:00:00Z"
     input_cost_per_1m: 0.32
     output_cost_per_1m: 0.89
     currency: "USD"
     is_free_tier: false
     notes: "OpenRouter /api/v1/models 2026-12-09"
+
+  # --- 2026-12-16 Active OpenRouter Rates ---
+  - provider: openrouter
+    model_id: "z-ai/glm-5.3:free"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    currency: "USD"
+    is_free_tier: true
+    notes: "OpenRouter /api/v1/models 2026-12-16 (:free tier)"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash-1214"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.15
+    output_cost_per_1m: 0.60
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-16 (Dec 14 snapshot)"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.05
+    output_cost_per_1m: 0.48
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-16"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash-1017"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.045
+    output_cost_per_1m: 0.25
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-16"
+
+  - provider: openrouter
+    model_id: "qwen/qwen4-35b-a3b"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.024
+    output_cost_per_1m: 0.144
+    currency: "USD"
+    is_free_tier: false
+    notes: "OpenRouter /api/v1/models 2026-12-16"
+
+  # --- 2026-12-16 Active Gemini Paid Tier Global Rates (TR-012) ---
+  - provider: gemini
+    model_id: "gemini-3.1-flash-lite"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.25
+    output_cost_per_1m: 1.50
+    currency: "USD"
+    is_free_tier: false
+    notes: "Google Gemini Paid Tier global rate (2026-12-16)"
+
+  - provider: gemini
+    model_id: "gemini-3.5-flash-lite"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 0.30
+    output_cost_per_1m: 2.50
+    currency: "USD"
+    is_free_tier: false
+    notes: "Google Gemini Paid Tier global rate (2026-12-16)"
+
+  - provider: gemini
+    model_id: "gemini-4-hydrogen"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 1.50
+    output_cost_per_1m: 7.50
+    currency: "USD"
+    is_free_tier: false
+    notes: "Google Gemini Paid Tier global rate (2026-12-16)"
+
+  - provider: gemini
+    model_id: "gemini-4-neon"
+    effective_from_utc: "2026-12-16T00:00:00Z"
+    effective_to_utc: null
+    input_cost_per_1m: 3.00
+    output_cost_per_1m: 15.00
+    currency: "USD"
+    is_free_tier: false
+    notes: "Google Gemini Paid Tier global rate (2026-12-16)"

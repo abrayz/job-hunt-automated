@@ -1,8 +1,11 @@
-routing_version: "1.0.0"
-updated_at_utc: "2026-12-09T00:00:00Z"
+routing_version: "1.1.0"
+updated_at_utc: "2026-12-16T00:00:00Z"
 
+# Policy B (Gemini primary on all 6 tasks; OpenRouter ultra-cheap paid fallback)
+# + Pattern 2 (selective 1-hop quality/JSON-repair escalation on TR-003).
 tasks:
   job_classification:
+    priority_tier: low
     preferred:
       provider: gemini
       model: "${JOB_CLASSIFICATION_MODEL}"
@@ -14,9 +17,14 @@ tasks:
     max_retries: 2
     timeout_seconds: 30
     max_tokens: 1024
+    reasoning_effort: low
+    max_cost_usd: 0.01
     require_validation: false
+    quality_escalation:
+      enabled: false
 
   skill_extraction:
+    priority_tier: medium
     preferred:
       provider: gemini
       model: "${SKILL_EXTRACTION_MODEL}"
@@ -28,9 +36,17 @@ tasks:
     max_retries: 2
     timeout_seconds: 45
     max_tokens: 2048
+    reasoning_effort: low
+    max_cost_usd: 0.02
     require_validation: false
+    quality_escalation:
+      enabled: true
+      on_schema_error: true
+      on_validation_failure: false
+      max_escalations: 1
 
   job_matching:
+    priority_tier: high
     preferred:
       provider: gemini
       model: "${JOB_MATCHING_MODEL}"
@@ -42,9 +58,17 @@ tasks:
     max_retries: 2
     timeout_seconds: 60
     max_tokens: 2048
+    reasoning_effort: medium
+    max_cost_usd: 0.05
     require_validation: false
+    quality_escalation:
+      enabled: true
+      on_schema_error: true
+      on_validation_failure: true
+      max_escalations: 1
 
   resume_tailoring:
+    priority_tier: critical
     preferred:
       provider: gemini
       model: "${RESUME_WRITING_MODEL}"
@@ -56,23 +80,39 @@ tasks:
     max_retries: 2
     timeout_seconds: 120
     max_tokens: 4096
+    reasoning_effort: medium
+    max_cost_usd: 0.10
     require_validation: true
+    quality_escalation:
+      enabled: true
+      on_schema_error: true
+      on_validation_failure: true
+      max_escalations: 1
 
   resume_validation:
+    priority_tier: critical
     preferred:
-      provider: openrouter
+      provider: gemini
       model: "${RESUME_REVIEW_MODEL}"
     fallback:
-      provider: gemini
+      provider: openrouter
       model: "${RESUME_REVIEW_FALLBACK_MODEL}"
     output_format: json
     quality_threshold: 0.95
     max_retries: 2
     timeout_seconds: 90
     max_tokens: 2048
+    reasoning_effort: high
+    max_cost_usd: 0.08
     require_validation: false
+    quality_escalation:
+      enabled: true
+      on_schema_error: true
+      on_validation_failure: true
+      max_escalations: 1
 
   feedback_analysis:
+    priority_tier: medium
     preferred:
       provider: gemini
       model: "${FEEDBACK_MODEL}"
@@ -84,4 +124,8 @@ tasks:
     max_retries: 2
     timeout_seconds: 90
     max_tokens: 2048
+    reasoning_effort: medium
+    max_cost_usd: 0.05
     require_validation: false
+    quality_escalation:
+      enabled: false

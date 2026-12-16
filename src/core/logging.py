@@ -21,6 +21,7 @@ _DEFAULT_SECRET_ENV_VARS: tuple[str, ...] = (
     "DATABASE_URL",
     "ADZUNA_APP_ID",
     "ADZUNA_APP_KEY",
+    "LOCAL_API_TOKEN",
 )
 
 

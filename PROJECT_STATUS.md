@@ -2,7 +2,7 @@
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
 **Last Updated:** 2026-12-16  
-**Current Phase:** Phases 1–7 Complete on `main` (Phase 6b `TR-010`/`TR-017`/`TR-018` merged at `7581a4edfa4ce5cf53758bac1b5ab579eeeaae1f`; Phase 7 Evaluation & Governance merged at `8ae5a7dd47216973703bd40d4ecdc97b8c1ca2b0`)
+**Current Phase:** Phases 1–7 + AI Hardening Complete on `main` (`342ca723d3668b023b5934c8cceee645a50b4945`); Pending Gemini half of `TR-008` awaiting Gemini prepaid identity verification
 
 ---
 
@@ -10,7 +10,7 @@
 
 - **Baseline Setup Commit (`main` / `origin/main`):** `0f7016c71ba8350546f96f703a02ad29100420e3` (`chore(repo): configure repository setup, agent rules and specialists`)
 - **Initial Commit (`main`):** `2b916c2e22532366943b840a42ec6c9705a6782a`
-- **Active Branch:** `main` (Phases 1–7 integrated; latest merge `8ae5a7dd47216973703bd40d4ecdc97b8c1ca2b0`)
+- **Active Branch:** `main` (Phases 1–7 + AI Hardening integrated at `342ca723d3668b023b5934c8cceee645a50b4945`)
 - **GitHub Remote:** `origin` -> `https://github.com/abrayz/job-hunt-automated.git` (private)
 - **Local Handover Files:** `Handover 3.0.txt` and `Handover 3.1.txt` are preserved untouched locally and excluded via `.gitignore` (`Handover *.txt`).
 
@@ -21,9 +21,9 @@
 - **Python Runtime:** Python `3.15.3` installed; project `.venv` created with editable install (`pyproject.toml` + `pydantic`, `pyyaml`, `httpx`, `python-dotenv`, `pypdf`, `pytest`, `ruff`).
 - **n8n Orchestration:** `n8n` `2.50.8` installed globally via npm (`sqlite3` native addon `node_sqlite3.node` built and `n8n audit` verified exiting `0`).
   - **Operational Note:** `n8n` 2.x excludes `n8n-nodes-base.executeCommand` by default, confirming that Python HTTP endpoints (rather than shell execution nodes) should be used when wiring n8n workflows to the Python engine.
-- **SQLite Database:** Local database initialized at `data/job_hunt.db` via `scripts/init_foundation.py` with migration `0001` applied (`data/` remains gitignored).
+- **SQLite Database:** Local database initialized at `data/job_hunt.db` via `scripts/init_foundation.py` with migrations `0001` and `0002` applied (`data/` remains gitignored).
 - **Candidate Resume & Profile:** Local resume PDF placed in `data/` and ingested into SQLite (`res_006fa1a1099c`); gitignored `data/candidate_profile.yaml` populated and synced (`default_candidate`). Live expanded discovery populated `128` active India vacancies (`38` recommended across top boards including TD SYNNEX, Nexcess, Hivex, NTT DATA, Okta, Rubrik, and Zscaler; `87` hard-blocked).
-- **Credentials & Model IDs:** Local `.env` created with `GEMINI_API_KEY` and `OPENROUTER_API_KEY` (live `/models` checks returned HTTP `200`; `.env` confirmed gitignored). Task model IDs pending selection in `.env`.
+- **Credentials & Model IDs:** Local `.env` created with `GEMINI_API_KEY` and `OPENROUTER_API_KEY` (`.env` confirmed gitignored) and updated to Policy B model IDs (`gemini-3.5-flash-lite` / `gemini-4-hydrogen` primaries; `deepseek/deepseek-v4.1-flash-1214` fallbacks). Gemini prepaid Paid Tier is funded and awaiting identity verification before running the Gemini half of `TR-008`.
 
 ---
 
@@ -49,7 +49,7 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 15 test modules, `128 passed` via `.\.venv\Scripts\pytest.exe -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 17 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 6 Phase 6b localhost API/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback tests using mocked HTTP and in-memory/tmp SQLite)
+  - 16 test modules, `135 passed` via `.\.venv\Scripts\pytest.exe -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 17 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 6 Phase 6b localhost API/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback + 7 AI hardening Buckets A & B / Pattern 2 / Policy B tests using mocked HTTP and in-memory/tmp SQLite)
   - `.\.venv\Scripts\ruff.exe check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
@@ -86,8 +86,14 @@
   - `src/ai/evaluation.py` & `src/ai/__init__.py`: `EvaluationHarness`, deterministic per-task evaluators, prompt-injection defense checks, and honest `None` preservation for unavailable token/cost/technical-failure metrics.
   - `src/ai/governance.py` & extended `src/database/repositories/ai_runs.py`: `RoutingGovernanceService`, atomic baseline snapshot + proposal approval/rejection (`pending_approval` -> `approved`/`rejected`), technical-failure inflation guard (`cand_scored >= baseline_scored`), `system_events` audit entries, and `rollback_routing_version` restoring versioned `config_json` metadata.
   - `scripts/run_evaluation.py` & `scripts/manage_routing.py`: offline-by-default evaluation CLI (requires explicit `--live` to call external APIs; `--dry-run` verified) and routing management CLI (`proposals`, `history`, `approve`, `reject`, `rollback`).
+- **AI Hardening Sprint Deliverables (`feature/ai-routing` merged at `342ca723d3668b023b5934c8cceee645a50b4945`, retiring `TR-001`–`TR-007`, `TR-012`, `TR-014`):**
+  - `src/ai/exceptions.py`: added `CreditDepletedError` (HTTP `402` and `403` spending-cap checked before `"api key"`), `BudgetExceededError`, and `retry_same_provider=False, failover_eligible=True` for immediate failover on quota/budget exhaustion.
+  - `src/ai/providers/schema_utils.py`, `src/ai/providers/gemini.py`, `src/ai/providers/openrouter.py`: recursive `$defs`/`$ref` inlining (with cycle protection), Gemini `responseJsonSchema` + `thinkingConfig`, OpenRouter `json_schema` + `reasoning` (`effort`/`max_tokens`), safe `ensure_reasoning_max_tokens()` headroom, non-JSON HTTP `200` handling, and `OpenRouterProvider.get_key_balance()` (`/auth/key`).
+  - `src/ai/budget.py`, `src/ai/router.py`, `scripts/run_matching.py`, `scripts/prepare_application.py`: `BudgetGuard` (`$1.85` software stop / `$2.00` hard cap, reasoning-expanded preflight, conservative unpriced fallback, circuit breaker exempting `:free`, deduplicated 50%/75%/90% `system_events` alerts) wired into `TaskRouter` and production CLIs; Pattern 2 `QualityEscalationConfig` selective 1-hop repair/escalation.
+  - `src/database/migrations/sql/0002_ai_hardening.sql` & `src/database/repositories/ai_runs.py`: persistent `(task_name, idempotency_key)` cache with TTL + `routing_version` checks, `get_daily_usage_by_provider_model()`, `get_provider_cumulative_spend()`, and `record_system_event()`.
+  - `.gitattributes`, `config/model_routing.yaml` (`1.1.0`, Policy B), `config/pricing.yaml` (`1.1.0`), `config/model_registry.yaml` (`1.1.0`): verified Dec 16, 2026 OpenRouter & Gemini Paid Tier rates; controlled live OpenRouter benchmark (`TR-008` OpenRouter half) passed `14/14 (100%)` with `deepseek/deepseek-v4.1-flash-1214` (`$0.007393` total spend across 42 calls).
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
-  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking `Proposed`, `Under Review`, and `Deferred` findings with exact baseline Git commits (`TR-001`–`TR-008`, `TR-011`–`TR-014`, `TR-019`).
+  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking remaining open items (`TR-008` under review; `TR-011`, `TR-013`, `TR-019` proposed).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
   - `.agents/skills/project-lifecycle/SKILL.md`: Reusable start/completion, baseline-commit tracking, partial-implementation, and verification skill.
   - `.agents/hooks.json` & `.agents/hooks/doc_lifecycle_hook.py`: Native Antigravity `SessionStart`, `PreInvocation` (debounced), and `Stop` (anti-loop) hooks distinguishing application-code changes from documentation-only changes.
@@ -104,6 +110,6 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. Run a controlled `--live` Phase 7 evaluation benchmark (`TR-008`) to finalize `.env` / `config/model_routing.yaml` task model assignments (pending user decisions on workflow importance weights and Gemini billing tier).
+1. **Pending Action Item — Gemini Half of `TR-008`:** Once Gemini prepaid identity verification completes, run `scripts/run_evaluation.py --live` across `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, and `gemini-4-neon`, verify live Gemini `responseJsonSchema` + `thinkingConfig` acceptance, and finalize `gemini-4-neon` vs `gemini-4-hydrogen` for Critical tasks (`resume_tailoring`, `resume_validation`).
 2. Configure n8n 2.x credentials (`Local Python API Bearer Auth`, Gmail OAuth2, Telegram Bot, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, `LOCAL_API_TOKEN`, `TELEGRAM_CHAT_ID`) per `workflows/n8n/README.md` and verify live workflow execution.
-3. Prioritize remaining pending/deferred `TECHNICAL_RECOMMENDATIONS.md` items (`TR-001`–`TR-007`, `TR-011`–`TR-014`, `TR-019`) and enter **Phase 8 (Continuous Improvement)**.
+3. Prioritize remaining Bucket C items (`TR-011`, `TR-013`, `TR-019`) and enter **Phase 8 (Continuous Improvement)**.

@@ -1,4 +1,4 @@
-registry_version: "1.0.0"
+registry_version: "1.1.0"
 
 providers:
   gemini:
@@ -53,6 +53,26 @@ models:
     approved_for_production: false
     last_tested_utc: "2026-12-09T15:54:00Z"
 
+  - provider: gemini
+    model_id: "gemini-4-neon"
+    display_name: "Gemini 4 Neon"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "pending_billing_verification"
+    approved_for_production: false
+    last_tested_utc: "2026-12-16T00:00:00Z"
+
+  - provider: openrouter
+    model_id: "z-ai/glm-5.3:free"
+    display_name: "Z.ai GLM 5.3 (Free)"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-16T00:00:00Z"
+
   - provider: openrouter
     model_id: "nvidia/nemotron-3.5-super-vl:free"
     display_name: "NVIDIA Nemotron 3.5 Super VL (Free)"
@@ -69,7 +89,7 @@ models:
     capabilities: ["chat", "json"]
     supports_structured_output: true
     context_window: 1048576
-    availability_status: "verified"
+    availability_status: "retired"
     approved_for_production: false
     last_tested_utc: "2026-12-09T15:54:00Z"
 
@@ -79,7 +99,7 @@ models:
     capabilities: ["chat", "json"]
     supports_structured_output: true
     context_window: 1048576
-    availability_status: "verified"
+    availability_status: "retired"
     approved_for_production: false
     last_tested_utc: "2026-12-09T15:54:00Z"
 
@@ -92,6 +112,26 @@ models:
     availability_status: "verified"
     approved_for_production: false
     last_tested_utc: "2026-12-09T15:54:00Z"
+
+  - provider: openrouter
+    model_id: "deepseek/deepseek-v4.1-flash-1214"
+    display_name: "DeepSeek V4.1 Flash 1214"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-16T00:00:00Z"
+
+  - provider: openrouter
+    model_id: "qwen/qwen4-35b-a3b"
+    display_name: "Qwen4 35B A3B"
+    capabilities: ["chat", "json"]
+    supports_structured_output: true
+    context_window: 1048576
+    availability_status: "verified"
+    approved_for_production: false
+    last_tested_utc: "2026-12-16T00:00:00Z"
 
   - provider: openrouter
     model_id: "deepseek/deepseek-v4.1-flash"

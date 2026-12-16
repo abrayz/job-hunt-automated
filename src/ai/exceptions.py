@@ -19,6 +19,8 @@ class AIProviderError(Exception):
         recoverable: bool,
         status_code: int | None = None,
         retry_after_seconds: float | None = None,
+        retry_same_provider: bool | None = None,
+        failover_eligible: bool | None = None,
     ) -> None:
         super().__init__(message)
         self.provider = provider
@@ -26,6 +28,12 @@ class AIProviderError(Exception):
         self.recoverable = recoverable
         self.status_code = status_code
         self.retry_after_seconds = retry_after_seconds
+        self.retry_same_provider = (
+            recoverable if retry_same_provider is None else retry_same_provider
+        )
+        self.failover_eligible = (
+            recoverable if failover_eligible is None else failover_eligible
+        )
 
 
 class RateLimitError(AIProviderError):
@@ -44,10 +52,14 @@ class RateLimitError(AIProviderError):
             recoverable=True,
             status_code=status_code,
             retry_after_seconds=retry_after_seconds,
+            retry_same_provider=True,
+            failover_eligible=True,
         )
 
 
 class QuotaExhaustedError(AIProviderError):
+    """Quota exhausted: skip same-provider retry sleep and fail over immediately (TR-002)."""
+
     def __init__(
         self,
         message: str,
@@ -63,6 +75,52 @@ class QuotaExhaustedError(AIProviderError):
             recoverable=True,
             status_code=status_code,
             retry_after_seconds=retry_after_seconds,
+            retry_same_provider=False,
+            failover_eligible=True,
+        )
+
+
+class CreditDepletedError(AIProviderError):
+    """HTTP 402 / 403 spending-cap error: immediate failover without retries (TR-001)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str,
+        status_code: int = 402,
+        retry_after_seconds: float | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            provider=provider,
+            category=ErrorCategory.QUOTA_EXHAUSTED,
+            recoverable=True,
+            status_code=status_code,
+            retry_after_seconds=retry_after_seconds,
+            retry_same_provider=False,
+            failover_eligible=True,
+        )
+
+
+class BudgetExceededError(AIProviderError):
+    """Software budget guardrail / circuit-breaker block on a provider (TR-006)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str,
+    ) -> None:
+        super().__init__(
+            message,
+            provider=provider,
+            category=ErrorCategory.QUOTA_EXHAUSTED,
+            recoverable=True,
+            status_code=None,
+            retry_after_seconds=None,
+            retry_same_provider=False,
+            failover_eligible=True,
         )
 
 
@@ -199,6 +257,19 @@ def _parse_retry_after(raw: str | None) -> float | None:
         return None
 
 
+_BUDGET_CAP_MARKERS = (
+    "spend",
+    "spending limit",
+    "budget",
+    "credit limit",
+    "key limit",
+    "credits depleted",
+    "exceeded your",
+    "prepayment",
+    "insufficient credit",
+)
+
+
 def classify_http_error(
     provider: str,
     status_code: int,
@@ -209,6 +280,14 @@ def classify_http_error(
     lower = body_text.lower()
     retry_after = _parse_retry_after(retry_after_header)
     snippet = body_text[:300]
+
+    if status_code == 402:
+        return CreditDepletedError(
+            f"{provider} credits depleted (HTTP 402): {snippet}",
+            provider=provider,
+            status_code=status_code,
+            retry_after_seconds=retry_after,
+        )
 
     if status_code == 429:
         if any(tok in lower for tok in ("quota", "insufficient_quota", "exhausted", "credit")):
@@ -233,6 +312,13 @@ def classify_http_error(
         )
 
     if status_code == 403:
+        if any(marker in lower for marker in _BUDGET_CAP_MARKERS):
+            return CreditDepletedError(
+                f"{provider} spending/budget cap reached (HTTP 403): {snippet}",
+                provider=provider,
+                status_code=status_code,
+                retry_after_seconds=retry_after,
+            )
         if "api key" in lower or "api_key_invalid" in lower:
             return InvalidAPIKeyError(
                 f"{provider} invalid API key (HTTP 403): {snippet}",

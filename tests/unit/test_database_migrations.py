@@ -18,7 +18,7 @@ def test_migrations_apply_idempotently() -> None:
         runner = MigrationRunner(db)
         first = runner.apply_pending()
         second = runner.apply_pending()
-        assert first == ["0001"]
+        assert first == ["0001", "0002"]
         assert second == []
 
         conn = db.connect()
@@ -58,6 +58,7 @@ def test_migrations_apply_idempotently() -> None:
             "experiments",
             "workflow_runs",
             "system_events",
+            "ai_idempotency_cache",
         }
         assert expected.issubset(tables)
     finally:

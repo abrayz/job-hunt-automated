@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import math
+import sqlite3
 import statistics
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from core.contracts import ModelRunRecord, utc_now_iso
@@ -801,3 +803,217 @@ class AIRunRepository:
             "config_json": restored_json,
             "created_at_utc": now,
         }
+
+    def record_system_event(
+        self,
+        event_level: str,
+        component: str,
+        message: str,
+        *,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        """Persist an operational/audit event in system_events."""
+        event_id = f"sysevt_{uuid.uuid4().hex[:12]}"
+        payload = metadata if metadata is not None else {}
+        with self.db_manager.transaction() as tx:
+            tx.execute(
+                """
+                INSERT INTO system_events (
+                    id, event_level, component, message, metadata_json, created_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    event_id,
+                    event_level.strip().upper(),
+                    component.strip(),
+                    message.strip(),
+                    json.dumps(payload, sort_keys=True),
+                    utc_now_iso(),
+                ),
+            )
+        return event_id
+
+    def has_system_event_marker(self, component: str, marker: str) -> bool:
+        """Check whether a specific marker token already exists in system_events."""
+        row = self.db_manager.connect().execute(
+            """
+            SELECT 1 FROM system_events
+            WHERE component = ? AND instr(message, ?) > 0
+            LIMIT 1;
+            """,
+            (component.strip(), marker),
+        ).fetchone()
+        return row is not None
+
+    def get_provider_cumulative_spend(self, provider_id: str) -> float:
+        """Return total recorded spend (preferring actual_cost over estimated_cost)."""
+        row = self.db_manager.connect().execute(
+            """
+            SELECT COALESCE(SUM(COALESCE(actual_cost, estimated_cost)), 0.0) AS spend
+            FROM ai_model_runs
+            WHERE provider_id = ?;
+            """,
+            (provider_id.strip().lower(),),
+        ).fetchone()
+        if row is None or row["spend"] is None:
+            return 0.0
+        return float(row["spend"])
+
+    def get_daily_usage_by_provider_model(
+        self,
+        *,
+        utc_date: str | None = None,
+        provider_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Aggregate UTC-day request, quota, token, and cost telemetry per model (TR-012)."""
+        target_date = (utc_date or utc_now_iso()[:10]).strip()
+        clauses = ["substr(started_at_utc, 1, 10) = ?"]
+        params: list[Any] = [target_date]
+        if provider_id:
+            clauses.append("provider_id = ?")
+            params.append(provider_id.strip().lower())
+        where_sql = " WHERE " + " AND ".join(clauses)
+        rows = self.db_manager.connect().execute(
+            f"""
+            SELECT
+                provider_id,
+                model_id,
+                COUNT(*) AS request_count,
+                SUM(CASE WHEN status IN ('success', 'fallback_success') THEN 1 ELSE 0 END)
+                    AS success_count,
+                SUM(CASE WHEN error_category = 'rate_limit' THEN 1 ELSE 0 END)
+                    AS rate_limit_count,
+                SUM(CASE WHEN error_category = 'quota_exhausted' THEN 1 ELSE 0 END)
+                    AS quota_exhausted_count,
+                SUM(input_tokens) AS total_input_tokens,
+                SUM(output_tokens) AS total_output_tokens,
+                SUM(total_tokens) AS total_tokens,
+                SUM(COALESCE(actual_cost, estimated_cost)) AS total_cost_usd
+            FROM ai_model_runs
+            {where_sql}
+            GROUP BY provider_id, model_id
+            ORDER BY request_count DESC, provider_id ASC, model_id ASC;
+            """,
+            params,
+        ).fetchall()
+        return [
+            {
+                "utc_date": target_date,
+                "provider_id": row["provider_id"],
+                "model_id": row["model_id"],
+                "request_count": int(row["request_count"]),
+                "success_count": int(row["success_count"] or 0),
+                "rate_limit_count": int(row["rate_limit_count"] or 0),
+                "quota_exhausted_count": int(row["quota_exhausted_count"] or 0),
+                "total_input_tokens": (
+                    int(row["total_input_tokens"])
+                    if row["total_input_tokens"] is not None
+                    else None
+                ),
+                "total_output_tokens": (
+                    int(row["total_output_tokens"])
+                    if row["total_output_tokens"] is not None
+                    else None
+                ),
+                "total_tokens": (
+                    int(row["total_tokens"]) if row["total_tokens"] is not None else None
+                ),
+                "total_cost_usd": (
+                    round(float(row["total_cost_usd"]), 6)
+                    if row["total_cost_usd"] is not None
+                    else None
+                ),
+            }
+            for row in rows
+        ]
+
+    @staticmethod
+    def _parse_iso_dt(ts: str) -> datetime:
+        cleaned = ts.strip()
+        if cleaned.endswith("Z"):
+            cleaned = cleaned[:-1] + "+00:00"
+        dt = datetime.fromisoformat(cleaned)
+        return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+    def get_idempotency_response(
+        self,
+        idempotency_key: str,
+        *,
+        task_name: str,
+        routing_version: str | None = None,
+        now_utc: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Fetch an unexpired persisted idempotency response scoped to task and version."""
+        clean_key = idempotency_key.strip()
+        clean_task = task_name.strip()
+        if not clean_key or not clean_task:
+            return None
+        current_dt = self._parse_iso_dt(now_utc) if now_utc else datetime.now(UTC)
+        try:
+            row = self.db_manager.connect().execute(
+                """
+                SELECT task_name, routing_version, response_json, expires_at_utc
+                FROM ai_idempotency_cache
+                WHERE task_name = ? AND idempotency_key = ?;
+                """,
+                (clean_task, clean_key),
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc).lower():
+                return None
+            raise
+        if row is None:
+            return None
+        if self._parse_iso_dt(str(row["expires_at_utc"])) <= current_dt:
+            return None
+        if routing_version is not None and str(row["routing_version"]) != routing_version:
+            return None
+        decoded = json.loads(str(row["response_json"]))
+        return decoded if isinstance(decoded, dict) else None
+
+    def save_idempotency_response(
+        self,
+        idempotency_key: str,
+        *,
+        task_name: str,
+        routing_version: str,
+        response_dict: dict[str, Any],
+        ttl_seconds: int = 86400,
+    ) -> None:
+        """Persist a TaskRouter response under (task_name, idempotency_key) with TTL (TR-007)."""
+        clean_key = idempotency_key.strip()
+        clean_task = task_name.strip()
+        if not clean_key or not clean_task:
+            return
+        now_dt = datetime.now(UTC)
+        created_ts = now_dt.isoformat().replace("+00:00", "Z")
+        expires_ts = (now_dt + timedelta(seconds=max(1, int(ttl_seconds)))).isoformat().replace(
+            "+00:00", "Z"
+        )
+        try:
+            with self.db_manager.transaction() as tx:
+                tx.execute(
+                    """
+                    INSERT INTO ai_idempotency_cache (
+                        task_name, idempotency_key, routing_version,
+                        response_json, created_at_utc, expires_at_utc
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(task_name, idempotency_key) DO UPDATE SET
+                        routing_version = excluded.routing_version,
+                        response_json = excluded.response_json,
+                        created_at_utc = excluded.created_at_utc,
+                        expires_at_utc = excluded.expires_at_utc;
+                    """,
+                    (
+                        clean_task,
+                        clean_key,
+                        routing_version,
+                        json.dumps(response_dict, ensure_ascii=False),
+                        created_ts,
+                        expires_ts,
+                    ),
+                )
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc).lower():
+                return
+            raise

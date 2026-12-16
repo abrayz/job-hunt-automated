@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from ai import (
+    BudgetGuard,
     GeminiProvider,
     ModelRegistry,
     OpenRouterProvider,
@@ -122,12 +123,14 @@ def _build_ai_analyzer(
 
     ai_run_repo = AIRunRepository(db_manager) if not dry_run else None
     tracker = PerformanceTracker(ai_run_repo) if ai_run_repo is not None else None
+    budget_guard = BudgetGuard(ai_run_repo=ai_run_repo)
     router = TaskRouter(
         routing_config=routing,
         provider_registry=registry,
         pricing_catalog=pricing,
         performance_tracker=tracker,
         model_registry=model_reg,
+        budget_guard=budget_guard,
     )
     return AIJobAnalyzer(
         router,

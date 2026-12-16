@@ -19,6 +19,12 @@ from ai.exceptions import (
     classify_http_error,
 )
 from ai.providers.base import LLMProvider, ProviderCallResult
+from ai.providers.schema_utils import (
+    ensure_reasoning_max_tokens,
+    extract_json_schema,
+    normalize_reasoning_effort,
+    prepare_openrouter_response_format,
+)
 from core.contracts import AIProviderName, TokenUsage
 
 
@@ -89,6 +95,61 @@ class OpenRouterProvider(LLMProvider):
             if owns_client:
                 client.close()
 
+    def get_key_balance(self, timeout_seconds: float = 10.0) -> dict[str, Any]:
+        """Query OpenRouter /api/v1/auth/key for live credit/limit usage (TR-006)."""
+        if not self.api_key.strip():
+            raise InvalidAPIKeyError(
+                "OPENROUTER_API_KEY is missing or empty.",
+                provider=self.name.value,
+            )
+        client, owns_client = self._get_client(timeout_seconds)
+        try:
+            resp = client.get(
+                f"{self.base_url}/auth/key",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                timeout=timeout_seconds,
+            )
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError(
+                f"OpenRouter /auth/key timed out after {timeout_seconds}s: {exc}",
+                provider=self.name.value,
+            ) from exc
+        except httpx.RequestError as exc:
+            raise ProviderConnectionError(
+                f"OpenRouter /auth/key connection error: {exc}",
+                provider=self.name.value,
+            ) from exc
+        finally:
+            if owns_client:
+                client.close()
+
+        if resp.status_code >= 400:
+            raise classify_http_error(
+                self.name.value,
+                resp.status_code,
+                resp.text,
+                resp.headers.get("retry-after"),
+            )
+        try:
+            raw = resp.json()
+        except ValueError as exc:
+            raise SchemaOutputError(
+                f"OpenRouter /auth/key returned non-JSON payload: {exc}",
+                provider=self.name.value,
+            ) from exc
+        if not isinstance(raw, dict):
+            raise SchemaOutputError(
+                "OpenRouter /auth/key returned non-object JSON payload.",
+                provider=self.name.value,
+            )
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+        return {
+            "limit": data.get("limit"),
+            "usage": data.get("usage"),
+            "limit_remaining": data.get("limit_remaining"),
+            "is_free_tier": data.get("is_free_tier"),
+        }
+
     def generate(
         self,
         task: str,
@@ -120,11 +181,39 @@ class OpenRouterProvider(LLMProvider):
         }
         if "temperature" in params:
             payload["temperature"] = params["temperature"]
-        max_tokens = params.get("max_tokens", model_config.get("max_tokens"))
+        reasoning_effort = params.get("reasoning_effort", model_config.get("reasoning_effort"))
+        thinking_budget = params.get("thinking_budget", model_config.get("thinking_budget"))
+        raw_max_tokens = params.get("max_tokens", model_config.get("max_tokens"))
+        max_tokens = ensure_reasoning_max_tokens(
+            raw_max_tokens,
+            reasoning_effort=reasoning_effort,
+            thinking_budget=thinking_budget,
+        )
         if max_tokens is not None:
             payload["max_tokens"] = int(max_tokens)
+        if thinking_budget is not None:
+            budget_val = max(0, int(thinking_budget))
+            if budget_val == 0:
+                payload["reasoning"] = {"effort": "none"}
+            else:
+                payload["reasoning"] = {"max_tokens": budget_val}
+        elif reasoning_effort:
+            try:
+                effort_val = normalize_reasoning_effort(str(reasoning_effort))
+            except ValueError as exc:
+                raise InvalidRequestError(str(exc), provider=self.name.value) from exc
+            if effort_val is not None:
+                payload["reasoning"] = {"effort": effort_val}
         if expects_json:
-            payload["response_format"] = {"type": "json_object"}
+            raw_schema = extract_json_schema(response_schema)
+            if (
+                raw_schema is not None
+                and model_config.get("strict_schema", True)
+                and model_config.get("supports_structured_output", True)
+            ):
+                payload["response_format"] = prepare_openrouter_response_format(task, raw_schema)
+            else:
+                payload["response_format"] = {"type": "json_object"}
 
         headers = {
             "Content-Type": "application/json",
@@ -165,7 +254,18 @@ class OpenRouterProvider(LLMProvider):
                 resp.headers.get("retry-after"),
             )
 
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise SchemaOutputError(
+                f"OpenRouter returned non-JSON HTTP 200 payload: {exc}",
+                provider=self.name.value,
+            ) from exc
+        if not isinstance(data, dict):
+            raise SchemaOutputError(
+                "OpenRouter returned non-object JSON payload.",
+                provider=self.name.value,
+            )
         choices = data.get("choices") or []
         if not choices:
             raise SchemaOutputError(

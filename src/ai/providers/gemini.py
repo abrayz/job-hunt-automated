@@ -19,6 +19,12 @@ from ai.exceptions import (
     classify_http_error,
 )
 from ai.providers.base import LLMProvider, ProviderCallResult
+from ai.providers.schema_utils import (
+    ensure_reasoning_max_tokens,
+    extract_json_schema,
+    prepare_gemini_json_schema,
+    resolve_thinking_budget,
+)
 from core.contracts import AIProviderName, TokenUsage
 
 
@@ -125,11 +131,27 @@ class GeminiProvider(LLMProvider):
         generation_config: dict[str, Any] = {}
         if "temperature" in params:
             generation_config["temperature"] = params["temperature"]
-        max_tokens = params.get("max_tokens", model_config.get("max_tokens"))
+        reasoning_effort = params.get("reasoning_effort", model_config.get("reasoning_effort"))
+        thinking_budget = params.get("thinking_budget", model_config.get("thinking_budget"))
+        raw_max_tokens = params.get("max_tokens", model_config.get("max_tokens"))
+        max_tokens = ensure_reasoning_max_tokens(
+            raw_max_tokens,
+            reasoning_effort=reasoning_effort,
+            thinking_budget=thinking_budget,
+        )
         if max_tokens is not None:
             generation_config["maxOutputTokens"] = int(max_tokens)
+        resolved_budget = resolve_thinking_budget(reasoning_effort, thinking_budget)
+        if resolved_budget is not None:
+            generation_config["thinkingConfig"] = {"thinkingBudget": resolved_budget}
         if response_schema is not None or model_config.get("output_format") == "json":
             generation_config["responseMimeType"] = "application/json"
+            if model_config.get("strict_schema", True):
+                raw_schema = extract_json_schema(response_schema)
+                if raw_schema is not None:
+                    generation_config["responseJsonSchema"] = prepare_gemini_json_schema(
+                        raw_schema
+                    )
 
         payload: dict[str, Any] = {"contents": contents}
         if system_parts:
@@ -171,7 +193,18 @@ class GeminiProvider(LLMProvider):
                 resp.headers.get("retry-after"),
             )
 
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise SchemaOutputError(
+                f"Gemini returned non-JSON HTTP 200 payload: {exc}",
+                provider=self.name.value,
+            ) from exc
+        if not isinstance(data, dict):
+            raise SchemaOutputError(
+                "Gemini returned non-object JSON payload.",
+                provider=self.name.value,
+            )
         candidates = data.get("candidates") or []
         if not candidates:
             raise SchemaOutputError(

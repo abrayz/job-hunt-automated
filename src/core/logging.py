@@ -12,6 +12,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"sk-or-v1-[0-9A-Za-z]{10,}"),
     re.compile(r"(Bearer\s+)[^\s,;\"']+", re.IGNORECASE),
     re.compile(r"([?&](?:key|app_id|app_key)=)[^&\s]+", re.IGNORECASE),
+    re.compile(r"(bot)\d+:[A-Za-z0-9_-]{20,}"),
 )
 
 _DEFAULT_SECRET_ENV_VARS: tuple[str, ...] = (
@@ -22,6 +23,7 @@ _DEFAULT_SECRET_ENV_VARS: tuple[str, ...] = (
     "ADZUNA_APP_ID",
     "ADZUNA_APP_KEY",
     "LOCAL_API_TOKEN",
+    "TELEGRAM_BOT_TOKEN",
 )
 
 
@@ -47,6 +49,7 @@ class SecretRedactingFilter(logging.Filter):
         masked = _SECRET_PATTERNS[1].sub("[REDACTED_OPENROUTER_KEY]", masked)
         masked = _SECRET_PATTERNS[2].sub(r"\1[REDACTED]", masked)
         masked = _SECRET_PATTERNS[3].sub(r"\1[REDACTED]", masked)
+        masked = _SECRET_PATTERNS[4].sub(r"\1[REDACTED_TELEGRAM_TOKEN]", masked)
         return masked
 
     def filter(self, record: logging.LogRecord) -> bool:

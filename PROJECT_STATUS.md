@@ -1,8 +1,8 @@
 # PROJECT_STATUS.md
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
-**Last Updated:** 2026-12-16  
-**Current Phase:** Phases 1–7 + AI Hardening Complete on `main` (`342ca723d3668b023b5934c8cceee645a50b4945`); Pending Gemini half of `TR-008` awaiting Gemini prepaid identity verification
+**Last Updated:** 2026-12-17  
+**Current Phase:** Phases 1–7 + AI Hardening + `TR-008` Complete (`main` @ `da5bf4b` + uncommitted local orchestration & validation fixes); Ready for Phase 8
 
 ---
 
@@ -23,7 +23,7 @@
   - **Operational Note:** `n8n` 2.x excludes `n8n-nodes-base.executeCommand` by default, confirming that Python HTTP endpoints (rather than shell execution nodes) should be used when wiring n8n workflows to the Python engine.
 - **SQLite Database:** Local database initialized at `data/job_hunt.db` via `scripts/init_foundation.py` with migrations `0001` and `0002` applied (`data/` remains gitignored).
 - **Candidate Resume & Profile:** Local resume PDF placed in `data/` and ingested into SQLite (`res_006fa1a1099c`); gitignored `data/candidate_profile.yaml` populated and synced (`default_candidate`). Live expanded discovery populated `128` active India vacancies (`38` recommended across top boards including TD SYNNEX, Nexcess, Hivex, NTT DATA, Okta, Rubrik, and Zscaler; `87` hard-blocked).
-- **Credentials & Model IDs:** Local `.env` created with `GEMINI_API_KEY` and `OPENROUTER_API_KEY` (`.env` confirmed gitignored) and updated to Policy B model IDs (`gemini-3.5-flash-lite` / `gemini-4-hydrogen` primaries; `deepseek/deepseek-v4.1-flash-1214` fallbacks). Gemini prepaid Paid Tier is funded and awaiting identity verification before running the Gemini half of `TR-008`.
+- **Credentials & Model IDs:** Local `.env` created with `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `LOCAL_API_TOKEN`, `TELEGRAM_CHAT_ID` (`.env` confirmed gitignored) and finalized to Policy B model IDs (`job_classification`/`skill_extraction`=`gemini-3.5-flash-lite`, `job_matching`/`resume_validation`/`feedback_analysis`=`gemini-4-hydrogen`, `resume_tailoring`=`gemini-4-neon`; all fallbacks=`deepseek/deepseek-v4.1-flash-1214`). Gemini prepaid Paid Tier identity verification cleared on 2026-12-17 (`TR-008` completed).
 
 ---
 
@@ -49,7 +49,7 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 16 test modules, `135 passed` via `.\.venv\Scripts\pytest.exe -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 17 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 6 Phase 6b localhost API/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback + 7 AI hardening Buckets A & B / Pattern 2 / Policy B tests using mocked HTTP and in-memory/tmp SQLite)
+  - 16 test modules, `137 passed` via `.\.venv\Scripts\pytest.exe -v` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 18 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 7 Phase 6b localhost API/Telegram callback polling/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback + 7 AI hardening Buckets A & B / Pattern 2 / Policy B tests using mocked HTTP and in-memory/tmp SQLite)
   - `.\.venv\Scripts\ruff.exe check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
@@ -80,6 +80,12 @@
   - `src/api/{__init__.py,auth.py,server.py}` & `scripts/run_api_server.py`: loopback-only `ThreadingHTTPServer` (`127.0.0.1` / `localhost` / `::1` with `AF_INET6`), constant-time Bearer token auth (`hmac.compare_digest`), 1 MiB body limit (`413` + `Connection: close`), `Transfer-Encoding` & non-finite JSON rejection, `_LockedJobRepository` concurrency isolation, and endpoints for discovery, email alerts, matching, approval queue, applications/lineage, recruiter replies, `/ai/performance`, and `/ai/routing`.
   - `src/ingestion/email_alerts.py` & `src/ingestion/__init__.py`: ToS-compliant Gmail alert parser (`EmailAlertPayload`, card-isolated HTML anchor extraction, CRLF/control-char URL filtering) and recruiter-reply classifier/tracker (`RecruiterReplyPayload`, rejection-before-interview/offer precedence, active-submitted-only matching, `[msg:<id>]` idempotency).
   - `workflows/n8n/{01_scheduled_discovery_and_matching,02_gmail_job_alerts_ingestion,03_gmail_recruiter_reply_tracker,04_telegram_human_approval_queue}.json` & `workflows/n8n/README.md`: sanitised n8n 2.x exports using `httpBearerAuth` credentials, V2 `filter` schemas (`options.version: 2`), fail-closed Telegram `chat.id`/`from.id` + `callback_query.data` regex gating, and zero `executeCommand` nodes or hardcoded secrets.
+  - `scripts/start_local_orchestration.ps1` *(uncommitted)*: 1-click PowerShell launcher (`-CheckOnly` preflight verified) starting `run_api_server.py` + `n8n` with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` and `TELEGRAM_CHAT_ID`.
+  - **Local Orchestration & Validation Fixes *(uncommitted)*:**
+    - `src/resumes/tailor.py` & `config/prompts/{resume_tailoring,alternative_positioning}.yaml`: added `start_date`/`end_date` fact metadata and per-experience-index bullet grouping (`exp_by_exact` -> `exp_by_emp_title` -> `exp_indices_by_emp`) with `seen_rendered_bullets` deduplication so multiple roles at the same employer never duplicate bullets (live verified against `job_392e81f854de` Bosch Group -> `pkg_10d636251679`, `primary=PASS`, `alternative=PASS`, `cover_letter=PASS`, `factual_validation_passed=True`).
+    - `src/api/server.py`, `src/core/logging.py`, `.env.example`, `workflows/n8n/04_telegram_human_approval_queue.json`, `workflows/n8n/README.md`: added `POST /telegram/poll-callbacks` (`system_events` `next_offset` persistence + automatic `409 deleteWebhook` recovery + `TELEGRAM_BOT_TOKEN` redaction) and replaced `telegramTrigger` in Workflow 04 with 15s outbound `getUpdates` polling, `answerQuery`, and Telegram confirmation/block replies (100% local behind NAT, zero public tunnels).
+    - `src/api/server.py` (`POST /matching/run`) & `workflows/n8n/01_scheduled_discovery_and_matching.json`: enriched `top_matches` with `company_name`, `title`, and `primary_url` and formatted Top 5 shortlisted jobs with apply links in `Send Telegram Digest`.
+    - `scripts/run_matching.py`: fixed `--candidate-id` default from `"candidate_default"` to `"default_candidate"`.
   - `.env.example` & `src/core/logging.py`: added `LOCAL_API_HOST`, `LOCAL_API_PORT`, `LOCAL_API_TOKEN`, `TELEGRAM_CHAT_ID` placeholders and `LOCAL_API_TOKEN` redaction in `SecretRedactingFilter`.
 - **Phase 7 Deliverables (`feature/ai-routing` merged at `8ae5a7dd47216973703bd40d4ecdc97b8c1ca2b0`):**
   - `config/evaluations/devops_india_v1.yaml`: zero-PII synthetic India DevOps/Cloud/Platform/SRE benchmark dataset (`dataset_version: "1.0.0"`, `14` samples across `job_classification`, `skill_extraction`, `job_matching`, and `resume_validation`).
@@ -91,9 +97,9 @@
   - `src/ai/providers/schema_utils.py`, `src/ai/providers/gemini.py`, `src/ai/providers/openrouter.py`: recursive `$defs`/`$ref` inlining (with cycle protection), Gemini `responseJsonSchema` + `thinkingConfig`, OpenRouter `json_schema` + `reasoning` (`effort`/`max_tokens`), safe `ensure_reasoning_max_tokens()` headroom, non-JSON HTTP `200` handling, and `OpenRouterProvider.get_key_balance()` (`/auth/key`).
   - `src/ai/budget.py`, `src/ai/router.py`, `scripts/run_matching.py`, `scripts/prepare_application.py`: `BudgetGuard` (`$1.85` software stop / `$2.00` hard cap, reasoning-expanded preflight, conservative unpriced fallback, circuit breaker exempting `:free`, deduplicated 50%/75%/90% `system_events` alerts) wired into `TaskRouter` and production CLIs; Pattern 2 `QualityEscalationConfig` selective 1-hop repair/escalation.
   - `src/database/migrations/sql/0002_ai_hardening.sql` & `src/database/repositories/ai_runs.py`: persistent `(task_name, idempotency_key)` cache with TTL + `routing_version` checks, `get_daily_usage_by_provider_model()`, `get_provider_cumulative_spend()`, and `record_system_event()`.
-  - `.gitattributes`, `config/model_routing.yaml` (`1.1.0`, Policy B), `config/pricing.yaml` (`1.1.0`), `config/model_registry.yaml` (`1.1.0`): verified Dec 16, 2026 OpenRouter & Gemini Paid Tier rates; controlled live OpenRouter benchmark (`TR-008` OpenRouter half) passed `14/14 (100%)` with `deepseek/deepseek-v4.1-flash-1214` (`$0.007393` total spend across 42 calls).
+  - `.gitattributes`, `config/model_routing.yaml` (`1.1.0`, Policy B), `config/pricing.yaml` (`1.1.0`), `config/model_registry.yaml` (`1.1.0`): verified Dec 16, 2026 OpenRouter & Gemini Paid Tier rates; controlled live OpenRouter benchmark (`TR-008` OpenRouter half) passed `14/14 (100%)` with `deepseek/deepseek-v4.1-flash-1214` (`$0.007393` total spend across 42 calls); controlled live Gemini Paid Tier verification (`TR-008` Gemini half, 2026-12-17) passed 3-call `responseJsonSchema` + `thinkingConfig` smoke probe (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-4-neon`) and 14-sample `devops_india_v1` benchmark (`gemini-4-hydrogen` = `14/14, 100%, 1.0000 quality, $0.0326`; `gemini-4-neon` = `14/14, 100%, 1.0000 quality, $0.0671`; `gemini-3.5-flash-lite` = `12/14, 85.7%, $0.0065`, `100%` on `skill_extraction` & `resume_validation`).
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
-  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking remaining open items (`TR-008` under review; `TR-011`, `TR-013`, `TR-019` proposed).
+  - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register tracking remaining open items (`TR-011`, `TR-013`, `TR-019` proposed; `TR-008` retired 2026-12-17).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.
   - `.agents/skills/project-lifecycle/SKILL.md`: Reusable start/completion, baseline-commit tracking, partial-implementation, and verification skill.
   - `.agents/hooks.json` & `.agents/hooks/doc_lifecycle_hook.py`: Native Antigravity `SessionStart`, `PreInvocation` (debounced), and `Stop` (anti-loop) hooks distinguishing application-code changes from documentation-only changes.
@@ -110,6 +116,5 @@
 
 ## 5. Recommended Next Implementation Task
 
-1. **Pending Action Item — Gemini Half of `TR-008`:** Once Gemini prepaid identity verification completes, run `scripts/run_evaluation.py --live` across `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, and `gemini-4-neon`, verify live Gemini `responseJsonSchema` + `thinkingConfig` acceptance, and finalize `gemini-4-neon` vs `gemini-4-hydrogen` for Critical tasks (`resume_tailoring`, `resume_validation`).
-2. Configure n8n 2.x credentials (`Local Python API Bearer Auth`, Gmail OAuth2, Telegram Bot, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`, `LOCAL_API_TOKEN`, `TELEGRAM_CHAT_ID`) per `workflows/n8n/README.md` and verify live workflow execution.
-3. Prioritize remaining Bucket C items (`TR-011`, `TR-013`, `TR-019`) and enter **Phase 8 (Continuous Improvement)**.
+1. Add `TELEGRAM_BOT_TOKEN` to local `.env`, restart `.\scripts\start_local_orchestration.ps1`, and re-import updated Workflows `01` & `04` in n8n (toggling Workflow `04` **Active**) to test live Telegram digest links and inline Approve/Reject button polling.
+2. Prioritize remaining Bucket C items (`TR-011`, `TR-013`, `TR-019`) and enter **Phase 8 (Continuous Improvement)**.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import threading
 import uuid
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from api.auth import (
@@ -280,6 +282,8 @@ class LocalAPIServer:
         scoring_config_path: str | Path = "config/scoring.yaml",
         routing_config_path: str | Path = "config/model_routing.yaml",
         candidate_profile_path: str | Path = "data/candidate_profile.yaml",
+        telegram_bot_token: str | None = None,
+        telegram_http_transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.host = validate_loopback_host(host)
         self.api_token = validate_api_token_strength(api_token)
@@ -289,7 +293,16 @@ class LocalAPIServer:
         self.scoring_config_path = Path(scoring_config_path)
         self.routing_config_path = Path(routing_config_path)
         self.candidate_profile_path = Path(candidate_profile_path)
+        raw_tg_token = (
+            telegram_bot_token
+            if telegram_bot_token is not None
+            else os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        )
+        self.telegram_bot_token: str | None = raw_tg_token.strip() or None
+        self.telegram_http_transport = telegram_http_transport
         self._lock = threading.RLock()
+        self._telegram_lock = threading.Lock()
+        self._telegram_offset: int | None = None
         self._httpd: _LocalHTTPServer | None = None
 
         MigrationRunner(self.db_manager).apply_pending()
@@ -346,6 +359,110 @@ class LocalAPIServer:
                 ),
             )
         return run_id
+
+    def _load_persisted_telegram_offset(self) -> int | None:
+        row = self.db_manager.connect().execute(
+            """
+            SELECT metadata_json FROM system_events
+            WHERE component = 'telegram_poller' AND message = 'telegram_poll_offset'
+            ORDER BY created_at_utc DESC
+            LIMIT 1;
+            """
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            meta = json.loads(row["metadata_json"])
+            val = meta.get("next_offset")
+            return int(val) if val is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    def _poll_telegram_callbacks(self, ai_repo: AIRunRepository) -> tuple[int, dict[str, Any]]:
+        token = self.telegram_bot_token
+        if not token:
+            return (
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "TELEGRAM_BOT_TOKEN is not configured in local .env"},
+            )
+
+        base_url = f"https://api.telegram.org/bot{token}"
+        with self._telegram_lock:
+            if self._telegram_offset is None:
+                self._telegram_offset = self._load_persisted_telegram_offset()
+
+            payload: dict[str, Any] = {
+                "timeout": 0,
+                "allowed_updates": ["callback_query"],
+            }
+            if self._telegram_offset is not None:
+                payload["offset"] = self._telegram_offset
+
+            try:
+                with httpx.Client(
+                    timeout=10.0, transport=self.telegram_http_transport
+                ) as client:
+                    resp = client.post(f"{base_url}/getUpdates", json=payload)
+                    if resp.status_code == 409:
+                        client.post(
+                            f"{base_url}/deleteWebhook",
+                            json={"drop_pending_updates": False},
+                        )
+                        resp = client.post(f"{base_url}/getUpdates", json=payload)
+            except httpx.HTTPError as exc:
+                safe_msg = str(exc).replace(token, "[REDACTED_TELEGRAM_TOKEN]")
+                return (
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": f"Telegram getUpdates request failed: {safe_msg}"},
+                )
+
+            if resp.status_code != 200:
+                safe_body = resp.text.replace(token, "[REDACTED_TELEGRAM_TOKEN]")
+                return (
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": f"Telegram API returned HTTP {resp.status_code}: {safe_body[:300]}"},
+                )
+
+            data = resp.json()
+            if not data.get("ok"):
+                desc = str(data.get("description", "unknown error")).replace(
+                    token, "[REDACTED_TELEGRAM_TOKEN]"
+                )
+                return (
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": f"Telegram getUpdates error: {desc}"},
+                )
+
+            updates = data.get("result") or []
+            callbacks: list[dict[str, Any]] = []
+            max_update_id: int | None = None
+            for upd in updates:
+                if not isinstance(upd, dict):
+                    continue
+                uid = upd.get("update_id")
+                if isinstance(uid, int):
+                    max_update_id = uid if max_update_id is None else max(max_update_id, uid)
+                cb = upd.get("callback_query")
+                if isinstance(cb, dict):
+                    callbacks.append({"update_id": uid, "callback_query": cb})
+
+            if max_update_id is not None:
+                self._telegram_offset = max_update_id + 1
+                ai_repo.record_system_event(
+                    "INFO",
+                    "telegram_poller",
+                    "telegram_poll_offset",
+                    metadata={"next_offset": self._telegram_offset},
+                )
+
+            return (
+                HTTPStatus.OK,
+                {
+                    "count": len(callbacks),
+                    "next_offset": self._telegram_offset,
+                    "callbacks": callbacks,
+                },
+            )
 
     def dispatch(
         self,
@@ -444,17 +561,34 @@ class LocalAPIServer:
                 recent_hours=req.recent_hours,
                 dry_run=req.dry_run,
             )
-            top_items = [
-                {
-                    "job_id": b.result.job_id,
-                    "overall_score": b.result.overall_score,
-                    "should_apply": b.result.should_apply,
-                    "mismatch_flags": b.result.mismatch_flags,
-                    "matched_skills": b.result.matched_skills,
-                    "missing_skills": b.result.missing_skills,
-                }
-                for b in summary.evaluations[: req.top]
-            ]
+            top_bundles = summary.evaluations[: req.top]
+            top_ids = [b.result.job_id for b in top_bundles]
+            jobs_by_id: dict[str, dict[str, Any]] = {}
+            if top_ids:
+                placeholders = ", ".join("?" for _ in top_ids)
+                rows = self.db_manager.connect().execute(
+                    f"SELECT id, company_name, title, primary_url "
+                    f"FROM jobs WHERE id IN ({placeholders});",
+                    tuple(top_ids),
+                ).fetchall()
+                jobs_by_id = {str(r["id"]): dict(r) for r in rows}
+
+            top_items = []
+            for b in top_bundles:
+                job_row = jobs_by_id.get(b.result.job_id, {})
+                top_items.append(
+                    {
+                        "job_id": b.result.job_id,
+                        "company_name": job_row.get("company_name"),
+                        "title": job_row.get("title"),
+                        "primary_url": job_row.get("primary_url"),
+                        "overall_score": b.result.overall_score,
+                        "should_apply": b.result.should_apply,
+                        "mismatch_flags": b.result.mismatch_flags,
+                        "matched_skills": b.result.matched_skills,
+                        "missing_skills": b.result.missing_skills,
+                    }
+                )
             result = {
                 "candidate_id": req.candidate_id,
                 "evaluated": summary.evaluated,
@@ -546,6 +680,9 @@ class LocalAPIServer:
             payload = RecruiterReplyPayload.model_validate(body)
             outcome = process_recruiter_reply(payload, app_repo)
             return (HTTPStatus.OK, outcome)
+
+        if method == "POST" and path == "/telegram/poll-callbacks":
+            return self._poll_telegram_callbacks(ai_repo)
 
         if method == "GET" and path == "/ai/performance":
             task_name = _first_query(query, "task_name")

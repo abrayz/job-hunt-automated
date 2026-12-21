@@ -233,12 +233,20 @@ def test_local_api_server_auth_endpoints_and_safety(tmp_path: Path) -> None:
             assert bad_auth.status_code == 401
 
             # 2. Oversized body (> 1 MiB) -> 413
-            oversized = client.post(
-                "/ingestion/email-alert",
-                headers={**headers, "Content-Type": "application/json"},
-                content=("x" * (MAX_REQUEST_BYTES + 100)).encode("utf-8"),
-            )
-            assert oversized.status_code == 413
+            import http.client
+
+            conn = http.client.HTTPConnection(host, port, timeout=10.0)
+            try:
+                conn.putrequest("POST", "/ingestion/email-alert")
+                conn.putheader("Authorization", f"Bearer {token}")
+                conn.putheader("Content-Type", "application/json")
+                conn.putheader("Content-Length", str(MAX_REQUEST_BYTES + 100))
+                conn.putheader("Connection", "close")
+                conn.endheaders()
+                oversized_resp = conn.getresponse()
+                assert oversized_resp.status == 413
+            finally:
+                conn.close()
 
             # 3. Email alert ingestion persists & deduplicates
             alert_payload = {
@@ -266,7 +274,11 @@ def test_local_api_server_auth_endpoints_and_safety(tmp_path: Path) -> None:
                 json={"candidate_id": "default_candidate", "dry_run": False, "top": 5},
             )
             assert match_resp.status_code == 200
-            assert match_resp.json()["evaluated"] >= 2
+            match_data = match_resp.json()
+            assert match_data["evaluated"] >= 2
+            assert match_data["top_matches"][0]["company_name"]
+            assert match_data["top_matches"][0]["title"]
+            assert match_data["top_matches"][0]["primary_url"].startswith("https://")
 
             # 5. Approval queue list, inspect, approve, and reject
             q_resp = client.get(
@@ -368,11 +380,18 @@ def test_n8n_workflow_exports_are_valid_sanitised_and_execute_command_free() -> 
 
     wf04 = json.loads((workflows_dir / "04_telegram_human_approval_queue.json").read_text())
     wf04_nodes = {n["name"]: n for n in wf04["nodes"]}
+    assert "Poll Telegram Callbacks" in wf04_nodes
+    assert "Answer Approve Callback" in wf04_nodes
+    assert "Send Approve Confirmation" in wf04_nodes
     assert "If Authorized Callback" in wf04_nodes
     assert "If Human Rejected" in wf04_nodes
     auth_exprs = json.dumps(wf04_nodes["If Authorized Callback"]["parameters"]["conditions"])
     assert "TELEGRAM_CHAT_ID" in auth_exprs
     assert "approve_primary|approve_alternative|reject" in auth_exprs
+
+    wf01 = json.loads((workflows_dir / "01_scheduled_discovery_and_matching.json").read_text())
+    wf01_nodes = {n["name"]: n for n in wf01["nodes"]}
+    assert "primary_url" in wf01_nodes["Send Telegram Digest"]["parameters"]["text"]
 
 
 def test_phase6b_qa_regressions_email_alerts_and_recruiter_replies() -> None:
@@ -512,7 +531,8 @@ def test_phase6b_qa_regressions_api_server_and_cli_env(
 
     monkeypatch.setenv("LOCAL_API_PORT", "")
     monkeypatch.setenv("LOCAL_API_HOST", "")
-    monkeypatch.delenv("LOCAL_API_TOKEN", raising=False)
+    monkeypatch.setattr(cli, "load_dotenv", lambda *a, **kw: False)
+    monkeypatch.setenv("LOCAL_API_TOKEN", "")
     assert cli.build_arg_parser().parse_args([]).host == "127.0.0.1"
     assert cli._env_int_or_default("LOCAL_API_PORT", 8787) == 8787
     assert cli.main([]) == 1
@@ -574,3 +594,93 @@ def test_phase6b_qa_regressions_api_server_and_cli_env(
         server.shutdown()
         thread.join(timeout=2.0)
         db.close()
+
+
+def test_local_api_telegram_poll_callbacks_and_token_redaction() -> None:
+    from core.logging import SecretRedactingFilter
+
+    secret_tg_token = "123456789:AAFakeTelegramBotTokenForUnitTesting12345"
+    redactor = SecretRedactingFilter(extra_secrets=[secret_tg_token])
+    assert secret_tg_token not in redactor.redact_text(
+        f"POST https://api.telegram.org/bot{secret_tg_token}/getUpdates"
+    )
+
+    db = DatabaseManager(":memory:")
+    MigrationRunner(db).apply_pending()
+    token = "test-local-token-at-least-32-chars"
+
+    # 1. Missing TELEGRAM_BOT_TOKEN -> 503 Service Unavailable
+    no_tok_server = LocalAPIServer(
+        db_manager=db,
+        api_token=token,
+        host="127.0.0.1",
+        port=0,
+        telegram_bot_token="",
+    )
+    status_503, body_503 = no_tok_server.dispatch("POST", "/telegram/poll-callbacks", {}, {})
+    assert status_503 == 503
+    assert "TELEGRAM_BOT_TOKEN" in body_503["error"]
+
+    # 2. HTTP 409 Conflict triggers deleteWebhook recovery, then returns callbacks & persists offset
+    calls: list[str] = []
+
+    def tg_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path.endswith("/getUpdates") and calls.count(request.url.path) == 1:
+            return httpx.Response(
+                409,
+                json={"ok": False, "description": "Conflict: webhook active"},
+            )
+        if request.url.path.endswith("/deleteWebhook"):
+            return httpx.Response(200, json={"ok": True, "result": True})
+        if request.url.path.endswith("/getUpdates"):
+            req_json = json.loads(request.content.decode("utf-8"))
+            if "offset" in req_json:
+                return httpx.Response(200, json={"ok": True, "result": []})
+            return httpx.Response(
+                200,
+                json={
+                    "ok": True,
+                    "result": [
+                        {
+                            "update_id": 500,
+                            "callback_query": {
+                                "id": "cbq_1",
+                                "from": {"id": 99999},
+                                "data": "approve_primary:pkg_0123456789ab",
+                            },
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    tg_server = LocalAPIServer(
+        db_manager=db,
+        api_token=token,
+        host="127.0.0.1",
+        port=0,
+        telegram_bot_token=secret_tg_token,
+        telegram_http_transport=httpx.MockTransport(tg_handler),
+    )
+    status_ok, body_ok = tg_server.dispatch("POST", "/telegram/poll-callbacks", {}, {})
+    assert status_ok == 200
+    assert body_ok["count"] == 1
+    assert body_ok["next_offset"] == 501
+    assert body_ok["callbacks"][0]["callback_query"]["data"] == "approve_primary:pkg_0123456789ab"
+    assert any(p.endswith("/deleteWebhook") for p in calls)
+
+    # Second poll uses persisted offset (even on a fresh server instance)
+    tg_server_restarted = LocalAPIServer(
+        db_manager=db,
+        api_token=token,
+        host="127.0.0.1",
+        port=0,
+        telegram_bot_token=secret_tg_token,
+        telegram_http_transport=httpx.MockTransport(tg_handler),
+    )
+    status_2, body_2 = tg_server_restarted.dispatch("POST", "/telegram/poll-callbacks", {}, {})
+    assert status_2 == 200
+    assert body_2["count"] == 0
+    assert body_2["next_offset"] == 501
+    db.close()

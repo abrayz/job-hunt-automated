@@ -15,7 +15,6 @@ from ai.exceptions import AIProviderError, AllProvidersFailedError
 from ai.router import TaskRouter
 from core.config import load_yaml_config
 from core.contracts import (
-    CandidateExperience,
     CandidateProfile,
     JobEvaluationResult,
     NormalizedJob,
@@ -696,6 +695,10 @@ class ResumeTailor:
                     full_name=candidate.full_name,
                 )
                 entry["title"] = redacted_title
+            if fact.metadata.get("start_date"):
+                entry["start_date"] = str(fact.metadata["start_date"])
+            if fact.metadata.get("end_date"):
+                entry["end_date"] = str(fact.metadata["end_date"])
             payload.append(entry)
         return payload
 
@@ -846,12 +849,20 @@ class ResumeTailor:
         )
         lines.append("")
 
-        # Group AI experience bullets under authentic verified employer headers.
-        bullets_by_emp: dict[str, list[TailoredBulletAI]] = {}
+        # Group AI experience bullets under their exact verified role/employer header
+        # so multiple roles at the same employer never duplicate bullets.
+        bullets_by_exp_idx: dict[int, list[TailoredBulletAI]] = {}
         unmapped_bullets: list[TailoredBulletAI] = []
-        exp_by_emp: dict[str, CandidateExperience] = {
-            exp.employer.strip().lower(): exp for exp in candidate.experiences
-        }
+        exp_by_exact: dict[tuple[str, str, str], int] = {}
+        exp_by_emp_title: dict[tuple[str, str], int] = {}
+        exp_indices_by_emp: dict[str, list[int]] = {}
+        for idx, exp in enumerate(candidate.experiences):
+            emp_key = exp.employer.strip().lower()
+            title_key = exp.title.strip().lower()
+            start_key = exp.start_date.strip().lower()
+            exp_by_exact.setdefault((emp_key, title_key, start_key), idx)
+            exp_by_emp_title.setdefault((emp_key, title_key), idx)
+            exp_indices_by_emp.setdefault(emp_key, []).append(idx)
 
         for bullet in ai_out.experience_bullets:
             bullet_citations = _dedup_preserve(bullet.source_fact_ids)
@@ -867,24 +878,40 @@ class ResumeTailor:
             else:
                 cited_ids.extend(bullet_citations)
 
-            assigned_emp: str | None = None
+            assigned_idx: int | None = None
             for fid in bullet_citations:
                 fact = fact_by_id.get(fid)
-                if fact is not None:
+                if fact is None:
+                    continue
+                emp_meta = str(fact.metadata.get("employer") or "").strip().lower()
+                title_meta = str(fact.metadata.get("title") or "").strip().lower()
+                start_meta = str(fact.metadata.get("start_date") or "").strip().lower()
+                if (emp_meta, title_meta, start_meta) in exp_by_exact:
+                    assigned_idx = exp_by_exact[(emp_meta, title_meta, start_meta)]
+                    break
+                if (emp_meta, title_meta) in exp_by_emp_title:
+                    assigned_idx = exp_by_emp_title[(emp_meta, title_meta)]
+                    break
+            if assigned_idx is None:
+                for fid in bullet_citations:
+                    fact = fact_by_id.get(fid)
+                    if fact is None:
+                        continue
                     emp_meta = str(fact.metadata.get("employer") or "").strip().lower()
-                    if emp_meta in exp_by_emp:
-                        assigned_emp = emp_meta
+                    if emp_meta in exp_indices_by_emp:
+                        assigned_idx = exp_indices_by_emp[emp_meta][0]
                         break
-            if assigned_emp is not None:
-                bullets_by_emp.setdefault(assigned_emp, []).append(bullet)
+            if assigned_idx is not None:
+                bullets_by_exp_idx.setdefault(assigned_idx, []).append(bullet)
             else:
                 unmapped_bullets.append(bullet)
 
+        seen_rendered_bullets: set[str] = set()
         if candidate.experiences or unmapped_bullets:
             lines.append("## Experience")
-            for exp in candidate.experiences:
+            for idx, exp in enumerate(candidate.experiences):
                 emp_key = exp.employer.strip().lower()
-                emp_bullets = bullets_by_emp.get(emp_key, [])
+                emp_bullets = bullets_by_exp_idx.get(idx, [])
                 if not emp_bullets and unmapped_bullets:
                     emp_bullets = unmapped_bullets
                     unmapped_bullets = []
@@ -913,11 +940,16 @@ class ResumeTailor:
                         clean_b, _ = redact_contact_pii(
                             sanitized_bullet, full_name=candidate.full_name
                         )
-                        lines.append(f"- {clean_b}")
+                        norm_b = clean_b.strip().lower()
+                        if norm_b and norm_b not in seen_rendered_bullets:
+                            seen_rendered_bullets.add(norm_b)
+                            lines.append(f"- {clean_b}")
                 else:
                     for ach in exp.verified_achievements[:2]:
                         cleaned_ach = ach.strip()
-                        if cleaned_ach:
+                        norm_ach = cleaned_ach.lower()
+                        if cleaned_ach and norm_ach not in seen_rendered_bullets:
+                            seen_rendered_bullets.add(norm_ach)
                             lines.append(f"- {cleaned_ach}")
                             af = _ach_facts.get(cleaned_ach)
                             if af is not None:
@@ -929,7 +961,10 @@ class ResumeTailor:
                     orphan.text, strip_bullet_prefix=True
                 )
                 clean_b, _ = redact_contact_pii(sanitized_orphan, full_name=candidate.full_name)
-                lines.append(f"- {clean_b}")
+                norm_b = clean_b.strip().lower()
+                if norm_b and norm_b not in seen_rendered_bullets:
+                    seen_rendered_bullets.add(norm_b)
+                    lines.append(f"- {clean_b}")
 
         if education_facts:
             lines.append("## Education")

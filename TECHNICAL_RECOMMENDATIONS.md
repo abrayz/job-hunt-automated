@@ -2,7 +2,7 @@
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
 **Register Initialized:** 2026-12-09  
-**Latest Sync:** 2026-12-16 (`main` @ `342ca723d3668b023b5934c8cceee645a50b4945`)
+**Latest Sync:** 2026-12-21 (`main` @ `da5bf4bd3999512ead86d3e0920fc489d7820c29` + uncommitted local orchestration & validation fixes)
 
 ---
 
@@ -35,12 +35,15 @@ This document is the persistent engineering register for pending technical recom
 
 | ID | Title | Subsystem / Workflow | Status | Partially Implemented? | Baseline Commit |
 |---|---|---|---|---|---|
-| `TR-008` | Reassess workflow model assignments, retire preview/outdated IDs, and benchmark candidates | `config/model_routing.yaml`, `.env`, `config/evaluations/devops_india_v1.yaml`, `src/ai/evaluation.py` | `Under Review` | **Yes** | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-011` | Layer deterministic pre-filters, grounding checks, and SQL aggregates ahead of LLMs | Phases 2–8 (`discovery`, `matching`, `resumes`, `feedback`) | `Proposed` | Yes | `cc83a03fd46e3bdde8fce760534f36be1fb25af8` |
 | `TR-013` | Operationalize isolated specialist Git worktrees and SQLite WAL safety outside OneDrive | Development workflow, `scripts/`, `data/` | `Proposed` | Yes | `0f7016c71ba8350546f96f703a02ad29100420e3` |
 | `TR-019` | Persist candidate & package provenance (`candidate_id`, validation/cover-letter run IDs) for `ai_model_runs` | `src/database/migrations/`, `src/matching/`, `src/resumes/`, `src/applications/` | `Proposed` | No | `d2bd13a85aede78d77810ca8fb2ec70e13574154` |
+| `TR-020` | Add bounded auto-package preparation API (`POST /packages/prepare`) and n8n bridge between matching and approval queue | `src/api/server.py`, `src/applications/package_builder.py`, `workflows/n8n/01_*`, `workflows/n8n/02_*` | `Proposed` | No | `da5bf4bd3999512ead86d3e0920fc489d7820c29` |
+| `TR-021` | Compile ATS-verified single-column PDFs locally (Typst / `RenderCV`) and deliver PDFs in Telegram approval cards | `src/resumes/`, `src/applications/package_builder.py`, `workflows/n8n/04_*` | `Proposed` | No | `da5bf4bd3999512ead86d3e0920fc489d7820c29` |
+| `TR-022` | Add on-demand Telegram job URL / JD submission command (`/tailor`) for instant scoring and package generation | `src/api/server.py`, `src/discovery/`, `workflows/n8n/04_*` | `Proposed` | No | `da5bf4bd3999512ead86d3e0920fc489d7820c29` |
+| `TR-023` | Add Telegram `[Mark Submitted]` lifecycle button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` launcher preflight | `src/api/server.py`, `scripts/start_local_orchestration.ps1`, `workflows/n8n/04_*` | `Proposed` | No | `da5bf4bd3999512ead86d3e0920fc489d7820c29` |
 
-*(Retired & transferred to `PROJECT_STATUS.md` on `342ca723d3668b023b5934c8cceee645a50b4945`: `TR-001`, `TR-002`, `TR-003`, `TR-004`, `TR-005`, `TR-006`, `TR-007`, `TR-012`, `TR-014`; previously retired: `TR-009`, `TR-010`, `TR-015`, `TR-016`, `TR-017`, `TR-018`.)*
+*(Retired & transferred to `PROJECT_STATUS.md`: `TR-008` on 2026-12-17 after live Gemini Paid Tier benchmark completion; `TR-001`, `TR-002`, `TR-003`, `TR-004`, `TR-005`, `TR-006`, `TR-007`, `TR-012`, `TR-014` on `342ca723d3668b023b5934c8cceee645a50b4945`; previously retired: `TR-009`, `TR-010`, `TR-015`, `TR-016`, `TR-017`, `TR-018`.)*
 
 ---
 
@@ -65,6 +68,95 @@ This document is the persistent engineering register for pending technical recom
   - Fewer unnecessary LLM tokens and higher repeatability across runs.
 - **F. Trade-offs and dependencies**
   - **Complexity:** Low-to-moderate (Phase 8 `feedback_analysis`).
+- **G. Status:** `Proposed`
+
+---
+
+### TR-020: Add Bounded Auto-Package Preparation API (`POST /packages/prepare`) and n8n Bridge Between Matching and Approval Queue
+- **A. Recommendation identification**
+  - **ID:** `TR-020`
+  - **Title:** Add bounded auto-package preparation API (`POST /packages/prepare`) and n8n bridge between matching and approval queue
+  - **Subsystem / Workflow:** Orchestration & Application Packaging (`src/api/server.py`, `src/applications/package_builder.py`, `workflows/n8n/01_scheduled_discovery_and_matching.json`, `workflows/n8n/02_gmail_job_alerts_ingestion.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - End-to-end validation showed that Workflow `01` runs discovery and matching, Workflow `02` ingests Gmail job alerts into SQLite, and Workflow `04` fetches `GET /approval-queue`, but no HTTP endpoint or n8n step automatically triggers `ApplicationPackageBuilder` for top shortlisted jobs. Currently `ApplicationPackageBuilder` is only invoked manually via `scripts/prepare_application.py`, and Workflow `02` does not trigger matching after ingesting new Gmail alert jobs.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer.dispatch`); `src/applications/package_builder.py` (`ApplicationPackageBuilder.prepare_package`); `workflows/n8n/01_scheduled_discovery_and_matching.json`; `workflows/n8n/02_gmail_job_alerts_ingestion.json`
+- **D. Proposed improvement**
+  - Expose a bounded `POST /packages/prepare` endpoint on `LocalAPIServer` that selects up to `N` un-packaged `should_apply=True` evaluations meeting a configurable `min_score` threshold, skips any job already having a package or application, enforces `BudgetGuard`, prepares validated dual-resume packages in `pending_approval`, and optionally chains from Workflows `01`/`02` directly into Telegram approval-card delivery.
+- **E. Expected benefits**
+  - Eliminates manual CLI runs between job discovery/matching and receiving reviewable Telegram approval cards.
+  - Converts Gmail job alerts (`02`) into scored and packaged candidates automatically while preserving the strict human approval gate.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low-to-moderate.
+  - **Dependencies & Costs:** Strict cap `N` per run and existing `BudgetGuard` / daily quota limits prevent runaway LLM spend. Requires explicit user approval before modifying n8n/API workflows.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-021: Compile ATS-Verified Single-Column PDFs Locally (Typst / `RenderCV`) and Deliver PDFs in Telegram Approval Cards
+- **A. Recommendation identification**
+  - **ID:** `TR-021`
+  - **Title:** Compile ATS-verified single-column PDFs locally (Typst / `RenderCV`) and deliver PDFs in Telegram approval cards
+  - **Subsystem / Workflow:** Resume Export & Telegram Delivery (`src/resumes/`, `src/applications/package_builder.py`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - `ApplicationPackageBuilder._export_local_artifacts()` currently writes only Markdown and plain-text artifacts (`resume_primary.md`, `resume_alternative.md`, `cover_letter.txt`, `application_notes.md`) without contact headers, whereas real Indian ATS portals (Workday, SmartRecruiters, Naukri, Instahyre, Greenhouse, Lever) require uploading clean, ATS-parseable PDFs, and reviewing raw Markdown files from Telegram mobile is cumbersome.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/applications/package_builder.py` (`ApplicationPackageBuilder._export_local_artifacts`, lines 203–220); `src/resumes/pii.py` (`rehydrate_contact_pii`)
+- **D. Proposed improvement**
+  - Add a deterministic local Typst / `RenderCV` PDF compiler that renders single-column, selectable-text PDFs (`resume_primary.pdf`, `resume_alternative.pdf`) under gitignored `data/packages/<job_id>/` by locally rehydrating contact info from the gitignored candidate profile (keeping PII zero-exposed to cloud LLMs), and attach/send the selected PDF to Telegram via `sendDocument` during approval or card review.
+- **E. Expected benefits**
+  - Produces portal-ready, ATS-safe PDFs with zero extra manual Word/Google Docs formatting.
+  - Improves mobile review ergonomics directly inside Telegram.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate.
+  - **Dependencies:** Optional Python dependency (`rendercv` / `typst`) + PII-redacted export regression tests. Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-022: Add On-Demand Telegram Job URL / JD Submission Command (`/tailor`) for Instant Scoring and Package Generation
+- **A. Recommendation identification**
+  - **ID:** `TR-022`
+  - **Title:** Add on-demand Telegram job URL / JD submission command (`/tailor`) for instant scoring and package generation
+  - **Subsystem / Workflow:** On-Demand Discovery & Telegram Interface (`src/api/server.py`, `src/discovery/`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - Comparing against Dec 2026 open-source n8n + Telegram job pipelines (`career-ops`, Telegram-LinkedIn agents) highlighted a common UX gap: candidates frequently encounter high-value links manually (Naukri, Instahyre, Wellfound, referrals) between 12-hour schedules and want immediate scoring/tailoring from Telegram. Currently `LocalAPIServer._poll_telegram_callbacks()` filters Telegram `getUpdates` strictly to `allowed_updates: ["callback_query"]`.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer._poll_telegram_callbacks`); `src/matching/ai_analyzer.py` (`sanitize_untrusted_jd`); `workflows/n8n/04_telegram_human_approval_queue.json`
+- **D. Proposed improvement**
+  - Extend authorized Telegram polling (strictly sender-checked against `TELEGRAM_CHAT_ID`) to handle `/tailor <url_or_jd_text>` messages: safely fetch public ATS JSON/HTML with SSRF/domain checks (no auth/CAPTCHA bypass) or ingest pasted untrusted JD text via `sanitize_untrusted_jd()`, score the role, prepare a validated dual-resume package, and immediately reply in Telegram with the approval card.
+- **E. Expected benefits**
+  - Enables 1-message ad-hoc tailoring from mobile or desktop for referrals and Indian portal links without leaving Telegram.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate (requires strict SSRF/URL validation and prompt-injection tests for arbitrary user-submitted URLs/JDs). Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-023: Add Telegram `[Mark Submitted]` Lifecycle Button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` Launcher Preflight
+- **A. Recommendation identification**
+  - **ID:** `TR-023`
+  - **Title:** Add Telegram `[Mark Submitted]` lifecycle button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` launcher preflight
+  - **Subsystem / Workflow:** Lifecycle Tracking, Local API, & Launcher (`src/api/server.py`, `scripts/start_local_orchestration.ps1`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - End-to-end validation surfaced two friction points: (1) Approving a card in Telegram transitions `applications.status` to `'approved'`, while Workflow `03` (`process_recruiter_reply` in `src/ingestion/email_alerts.py`) intentionally matches only `'submitted'`/`'interview'` applications—requiring a manual PowerShell `scripts/track_application.py submit` call after applying on the portal before recruiter email replies will be matched; (2) `scripts/start_local_orchestration.ps1` (lines 67–82) checks `LOCAL_API_TOKEN` and `TELEGRAM_CHAT_ID` but does not warn when `TELEGRAM_BOT_TOKEN` is unset in `.env`, even though `POST /telegram/poll-callbacks` returns HTTP `503` without it.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer.dispatch`); `src/ingestion/email_alerts.py` (`process_recruiter_reply`); `scripts/start_local_orchestration.ps1` (lines 67–82); `workflows/n8n/04_telegram_human_approval_queue.json` (`Send Approve Confirmation`)
+- **D. Proposed improvement**
+  - Add `POST /applications/{id}/submit` delegating to `ApplicationTrackerService.record_manual_submission()`, attach an inline `[✅ Mark Submitted]` button (`mark_submitted:<application_id>`) to Workflow `04`'s approval confirmation card, and add a `TELEGRAM_BOT_TOKEN` check/warning in `scripts/start_local_orchestration.ps1`.
+- **E. Expected benefits**
+  - Closes the loop between portal application and automated Workflow `03` recruiter reply tracking with one Telegram tap (still 100% manual submission, zero auto-submit).
+  - Surfaces missing `TELEGRAM_BOT_TOKEN` immediately at startup before Workflow `04` polls fail with `503`.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low. Requires explicit approval.
 - **G. Status:** `Proposed` *(Partially implemented: Phases 2, 3, and 5 deterministic filters, grounding checks, and factual validators are complete on `main`; remaining pending: `feedback_analysis` descriptive SQL aggregates ahead of LLM recommendations in Phase 8.)*
 
 ---
@@ -86,6 +178,95 @@ This document is the persistent engineering register for pending technical recom
   - Prevents OneDrive file-locking errors during parallel specialist development and SQLite WAL writes.
 - **F. Trade-offs and dependencies**
   - **Complexity:** Low.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-020: Add Bounded Auto-Package Preparation API (`POST /packages/prepare`) and n8n Bridge Between Matching and Approval Queue
+- **A. Recommendation identification**
+  - **ID:** `TR-020`
+  - **Title:** Add bounded auto-package preparation API (`POST /packages/prepare`) and n8n bridge between matching and approval queue
+  - **Subsystem / Workflow:** Orchestration & Application Packaging (`src/api/server.py`, `src/applications/package_builder.py`, `workflows/n8n/01_scheduled_discovery_and_matching.json`, `workflows/n8n/02_gmail_job_alerts_ingestion.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - End-to-end validation showed that Workflow `01` runs discovery and matching, Workflow `02` ingests Gmail job alerts into SQLite, and Workflow `04` fetches `GET /approval-queue`, but no HTTP endpoint or n8n step automatically triggers `ApplicationPackageBuilder` for top shortlisted jobs. Currently `ApplicationPackageBuilder` is only invoked manually via `scripts/prepare_application.py`, and Workflow `02` does not trigger matching after ingesting new Gmail alert jobs.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer.dispatch`); `src/applications/package_builder.py` (`ApplicationPackageBuilder.prepare_package`); `workflows/n8n/01_scheduled_discovery_and_matching.json`; `workflows/n8n/02_gmail_job_alerts_ingestion.json`
+- **D. Proposed improvement**
+  - Expose a bounded `POST /packages/prepare` endpoint on `LocalAPIServer` that selects up to `N` un-packaged `should_apply=True` evaluations meeting a configurable `min_score` threshold, skips any job already having a package or application, enforces `BudgetGuard`, prepares validated dual-resume packages in `pending_approval`, and optionally chains from Workflows `01`/`02` directly into Telegram approval-card delivery.
+- **E. Expected benefits**
+  - Eliminates manual CLI runs between job discovery/matching and receiving reviewable Telegram approval cards.
+  - Converts Gmail job alerts (`02`) into scored and packaged candidates automatically while preserving the strict human approval gate.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low-to-moderate.
+  - **Dependencies & Costs:** Strict cap `N` per run and existing `BudgetGuard` / daily quota limits prevent runaway LLM spend. Requires explicit user approval before modifying n8n/API workflows.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-021: Compile ATS-Verified Single-Column PDFs Locally (Typst / `RenderCV`) and Deliver PDFs in Telegram Approval Cards
+- **A. Recommendation identification**
+  - **ID:** `TR-021`
+  - **Title:** Compile ATS-verified single-column PDFs locally (Typst / `RenderCV`) and deliver PDFs in Telegram approval cards
+  - **Subsystem / Workflow:** Resume Export & Telegram Delivery (`src/resumes/`, `src/applications/package_builder.py`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - `ApplicationPackageBuilder._export_local_artifacts()` currently writes only Markdown and plain-text artifacts (`resume_primary.md`, `resume_alternative.md`, `cover_letter.txt`, `application_notes.md`) without contact headers, whereas real Indian ATS portals (Workday, SmartRecruiters, Naukri, Instahyre, Greenhouse, Lever) require uploading clean, ATS-parseable PDFs, and reviewing raw Markdown files from Telegram mobile is cumbersome.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/applications/package_builder.py` (`ApplicationPackageBuilder._export_local_artifacts`, lines 203–220); `src/resumes/pii.py` (`rehydrate_contact_pii`)
+- **D. Proposed improvement**
+  - Add a deterministic local Typst / `RenderCV` PDF compiler that renders single-column, selectable-text PDFs (`resume_primary.pdf`, `resume_alternative.pdf`) under gitignored `data/packages/<job_id>/` by locally rehydrating contact info from the gitignored candidate profile (keeping PII zero-exposed to cloud LLMs), and attach/send the selected PDF to Telegram via `sendDocument` during approval or card review.
+- **E. Expected benefits**
+  - Produces portal-ready, ATS-safe PDFs with zero extra manual Word/Google Docs formatting.
+  - Improves mobile review ergonomics directly inside Telegram.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate.
+  - **Dependencies:** Optional Python dependency (`rendercv` / `typst`) + PII-redacted export regression tests. Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-022: Add On-Demand Telegram Job URL / JD Submission Command (`/tailor`) for Instant Scoring and Package Generation
+- **A. Recommendation identification**
+  - **ID:** `TR-022`
+  - **Title:** Add on-demand Telegram job URL / JD submission command (`/tailor`) for instant scoring and package generation
+  - **Subsystem / Workflow:** On-Demand Discovery & Telegram Interface (`src/api/server.py`, `src/discovery/`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - Comparing against Dec 2026 open-source n8n + Telegram job pipelines (`career-ops`, Telegram-LinkedIn agents) highlighted a common UX gap: candidates frequently encounter high-value links manually (Naukri, Instahyre, Wellfound, referrals) between 12-hour schedules and want immediate scoring/tailoring from Telegram. Currently `LocalAPIServer._poll_telegram_callbacks()` filters Telegram `getUpdates` strictly to `allowed_updates: ["callback_query"]`.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer._poll_telegram_callbacks`); `src/matching/ai_analyzer.py` (`sanitize_untrusted_jd`); `workflows/n8n/04_telegram_human_approval_queue.json`
+- **D. Proposed improvement**
+  - Extend authorized Telegram polling (strictly sender-checked against `TELEGRAM_CHAT_ID`) to handle `/tailor <url_or_jd_text>` messages: safely fetch public ATS JSON/HTML with SSRF/domain checks (no auth/CAPTCHA bypass) or ingest pasted untrusted JD text via `sanitize_untrusted_jd()`, score the role, prepare a validated dual-resume package, and immediately reply in Telegram with the approval card.
+- **E. Expected benefits**
+  - Enables 1-message ad-hoc tailoring from mobile or desktop for referrals and Indian portal links without leaving Telegram.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate (requires strict SSRF/URL validation and prompt-injection tests for arbitrary user-submitted URLs/JDs). Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-023: Add Telegram `[Mark Submitted]` Lifecycle Button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` Launcher Preflight
+- **A. Recommendation identification**
+  - **ID:** `TR-023`
+  - **Title:** Add Telegram `[Mark Submitted]` lifecycle button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` launcher preflight
+  - **Subsystem / Workflow:** Lifecycle Tracking, Local API, & Launcher (`src/api/server.py`, `scripts/start_local_orchestration.ps1`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - End-to-end validation surfaced two friction points: (1) Approving a card in Telegram transitions `applications.status` to `'approved'`, while Workflow `03` (`process_recruiter_reply` in `src/ingestion/email_alerts.py`) intentionally matches only `'submitted'`/`'interview'` applications—requiring a manual PowerShell `scripts/track_application.py submit` call after applying on the portal before recruiter email replies will be matched; (2) `scripts/start_local_orchestration.ps1` (lines 67–82) checks `LOCAL_API_TOKEN` and `TELEGRAM_CHAT_ID` but does not warn when `TELEGRAM_BOT_TOKEN` is unset in `.env`, even though `POST /telegram/poll-callbacks` returns HTTP `503` without it.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer.dispatch`); `src/ingestion/email_alerts.py` (`process_recruiter_reply`); `scripts/start_local_orchestration.ps1` (lines 67–82); `workflows/n8n/04_telegram_human_approval_queue.json` (`Send Approve Confirmation`)
+- **D. Proposed improvement**
+  - Add `POST /applications/{id}/submit` delegating to `ApplicationTrackerService.record_manual_submission()`, attach an inline `[✅ Mark Submitted]` button (`mark_submitted:<application_id>`) to Workflow `04`'s approval confirmation card, and add a `TELEGRAM_BOT_TOKEN` check/warning in `scripts/start_local_orchestration.ps1`.
+- **E. Expected benefits**
+  - Closes the loop between portal application and automated Workflow `03` recruiter reply tracking with one Telegram tap (still 100% manual submission, zero auto-submit).
+  - Surfaces missing `TELEGRAM_BOT_TOKEN` immediately at startup before Workflow `04` polls fail with `503`.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low. Requires explicit approval.
 - **G. Status:** `Proposed` *(Partially implemented: policy documented in `AGENTS.md` and external worktrees used across Phases 2–7; standardized worktree helper and optional non-OneDrive DB path remain outstanding.)*
 
 ---
@@ -111,26 +292,98 @@ This document is the persistent engineering register for pending technical recom
 
 ---
 
+### TR-020: Add Bounded Auto-Package Preparation API (`POST /packages/prepare`) and n8n Bridge Between Matching and Approval Queue
+- **A. Recommendation identification**
+  - **ID:** `TR-020`
+  - **Title:** Add bounded auto-package preparation API (`POST /packages/prepare`) and n8n bridge between matching and approval queue
+  - **Subsystem / Workflow:** Orchestration & Application Packaging (`src/api/server.py`, `src/applications/package_builder.py`, `workflows/n8n/01_scheduled_discovery_and_matching.json`, `workflows/n8n/02_gmail_job_alerts_ingestion.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - End-to-end validation showed that Workflow `01` runs discovery and matching, Workflow `02` ingests Gmail job alerts into SQLite, and Workflow `04` fetches `GET /approval-queue`, but no HTTP endpoint or n8n step automatically triggers `ApplicationPackageBuilder` for top shortlisted jobs. Currently `ApplicationPackageBuilder` is only invoked manually via `scripts/prepare_application.py`, and Workflow `02` does not trigger matching after ingesting new Gmail alert jobs.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer.dispatch`); `src/applications/package_builder.py` (`ApplicationPackageBuilder.prepare_package`); `workflows/n8n/01_scheduled_discovery_and_matching.json`; `workflows/n8n/02_gmail_job_alerts_ingestion.json`
+- **D. Proposed improvement**
+  - Expose a bounded `POST /packages/prepare` endpoint on `LocalAPIServer` that selects up to `N` un-packaged `should_apply=True` evaluations meeting a configurable `min_score` threshold, skips any job already having a package or application, enforces `BudgetGuard`, prepares validated dual-resume packages in `pending_approval`, and optionally chains from Workflows `01`/`02` directly into Telegram approval-card delivery.
+- **E. Expected benefits**
+  - Eliminates manual CLI runs between job discovery/matching and receiving reviewable Telegram approval cards.
+  - Converts Gmail job alerts (`02`) into scored and packaged candidates automatically while preserving the strict human approval gate.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low-to-moderate.
+  - **Dependencies & Costs:** Strict cap `N` per run and existing `BudgetGuard` / daily quota limits prevent runaway LLM spend. Requires explicit user approval before modifying n8n/API workflows.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-021: Compile ATS-Verified Single-Column PDFs Locally (Typst / `RenderCV`) and Deliver PDFs in Telegram Approval Cards
+- **A. Recommendation identification**
+  - **ID:** `TR-021`
+  - **Title:** Compile ATS-verified single-column PDFs locally (Typst / `RenderCV`) and deliver PDFs in Telegram approval cards
+  - **Subsystem / Workflow:** Resume Export & Telegram Delivery (`src/resumes/`, `src/applications/package_builder.py`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - `ApplicationPackageBuilder._export_local_artifacts()` currently writes only Markdown and plain-text artifacts (`resume_primary.md`, `resume_alternative.md`, `cover_letter.txt`, `application_notes.md`) without contact headers, whereas real Indian ATS portals (Workday, SmartRecruiters, Naukri, Instahyre, Greenhouse, Lever) require uploading clean, ATS-parseable PDFs, and reviewing raw Markdown files from Telegram mobile is cumbersome.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/applications/package_builder.py` (`ApplicationPackageBuilder._export_local_artifacts`, lines 203–220); `src/resumes/pii.py` (`rehydrate_contact_pii`)
+- **D. Proposed improvement**
+  - Add a deterministic local Typst / `RenderCV` PDF compiler that renders single-column, selectable-text PDFs (`resume_primary.pdf`, `resume_alternative.pdf`) under gitignored `data/packages/<job_id>/` by locally rehydrating contact info from the gitignored candidate profile (keeping PII zero-exposed to cloud LLMs), and attach/send the selected PDF to Telegram via `sendDocument` during approval or card review.
+- **E. Expected benefits**
+  - Produces portal-ready, ATS-safe PDFs with zero extra manual Word/Google Docs formatting.
+  - Improves mobile review ergonomics directly inside Telegram.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate.
+  - **Dependencies:** Optional Python dependency (`rendercv` / `typst`) + PII-redacted export regression tests. Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-022: Add On-Demand Telegram Job URL / JD Submission Command (`/tailor`) for Instant Scoring and Package Generation
+- **A. Recommendation identification**
+  - **ID:** `TR-022`
+  - **Title:** Add on-demand Telegram job URL / JD submission command (`/tailor`) for instant scoring and package generation
+  - **Subsystem / Workflow:** On-Demand Discovery & Telegram Interface (`src/api/server.py`, `src/discovery/`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - Comparing against Dec 2026 open-source n8n + Telegram job pipelines (`career-ops`, Telegram-LinkedIn agents) highlighted a common UX gap: candidates frequently encounter high-value links manually (Naukri, Instahyre, Wellfound, referrals) between 12-hour schedules and want immediate scoring/tailoring from Telegram. Currently `LocalAPIServer._poll_telegram_callbacks()` filters Telegram `getUpdates` strictly to `allowed_updates: ["callback_query"]`.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer._poll_telegram_callbacks`); `src/matching/ai_analyzer.py` (`sanitize_untrusted_jd`); `workflows/n8n/04_telegram_human_approval_queue.json`
+- **D. Proposed improvement**
+  - Extend authorized Telegram polling (strictly sender-checked against `TELEGRAM_CHAT_ID`) to handle `/tailor <url_or_jd_text>` messages: safely fetch public ATS JSON/HTML with SSRF/domain checks (no auth/CAPTCHA bypass) or ingest pasted untrusted JD text via `sanitize_untrusted_jd()`, score the role, prepare a validated dual-resume package, and immediately reply in Telegram with the approval card.
+- **E. Expected benefits**
+  - Enables 1-message ad-hoc tailoring from mobile or desktop for referrals and Indian portal links without leaving Telegram.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Moderate (requires strict SSRF/URL validation and prompt-injection tests for arbitrary user-submitted URLs/JDs). Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
+### TR-023: Add Telegram `[Mark Submitted]` Lifecycle Button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` Launcher Preflight
+- **A. Recommendation identification**
+  - **ID:** `TR-023`
+  - **Title:** Add Telegram `[Mark Submitted]` lifecycle button, `POST /applications/{id}/submit`, and `TELEGRAM_BOT_TOKEN` launcher preflight
+  - **Subsystem / Workflow:** Lifecycle Tracking, Local API, & Launcher (`src/api/server.py`, `scripts/start_local_orchestration.ps1`, `workflows/n8n/04_telegram_human_approval_queue.json`)
+  - **Date identified:** 2026-12-21
+- **B. Original finding**
+  - End-to-end validation surfaced two friction points: (1) Approving a card in Telegram transitions `applications.status` to `'approved'`, while Workflow `03` (`process_recruiter_reply` in `src/ingestion/email_alerts.py`) intentionally matches only `'submitted'`/`'interview'` applications—requiring a manual PowerShell `scripts/track_application.py submit` call after applying on the portal before recruiter email replies will be matched; (2) `scripts/start_local_orchestration.ps1` (lines 67–82) checks `LOCAL_API_TOKEN` and `TELEGRAM_CHAT_ID` but does not warn when `TELEGRAM_BOT_TOKEN` is unset in `.env`, even though `POST /telegram/poll-callbacks` returns HTTP `503` without it.
+- **C. Evidence and repository baseline**
+  - **Baseline commit:** `da5bf4bd3999512ead86d3e0920fc489d7820c29` (2026-12-16 20:47:39 +0530; inspected with uncommitted Dec 17 working-tree updates on 2026-12-21)
+  - **Files / Functions:** `src/api/server.py` (`LocalAPIServer.dispatch`); `src/ingestion/email_alerts.py` (`process_recruiter_reply`); `scripts/start_local_orchestration.ps1` (lines 67–82); `workflows/n8n/04_telegram_human_approval_queue.json` (`Send Approve Confirmation`)
+- **D. Proposed improvement**
+  - Add `POST /applications/{id}/submit` delegating to `ApplicationTrackerService.record_manual_submission()`, attach an inline `[✅ Mark Submitted]` button (`mark_submitted:<application_id>`) to Workflow `04`'s approval confirmation card, and add a `TELEGRAM_BOT_TOKEN` check/warning in `scripts/start_local_orchestration.ps1`.
+- **E. Expected benefits**
+  - Closes the loop between portal application and automated Workflow `03` recruiter reply tracking with one Telegram tap (still 100% manual submission, zero auto-submit).
+  - Surfaces missing `TELEGRAM_BOT_TOKEN` immediately at startup before Workflow `04` polls fail with `503`.
+- **F. Trade-offs and dependencies**
+  - **Complexity:** Low. Requires explicit approval.
+- **G. Status:** `Proposed`
+
+---
+
 ## 4. Recommendations Under Review (`Under Review`)
 
-### TR-008: Reassess Workflow Model Assignments, Retire Preview/Outdated IDs, and Run Candidate Benchmark
-- **A. Recommendation identification**
-  - **ID:** `TR-008`
-  - **Title:** Reassess workflow model assignments, retire preview/outdated IDs, and run candidate benchmark
-  - **Subsystem / Workflow:** Model Routing & Evaluation (`config/model_routing.yaml`, `.env`, `config/evaluations/devops_india_v1.yaml`, `src/ai/evaluation.py`, `scripts/run_evaluation.py`)
-  - **Date identified:** 2026-12-09
-- **B. Original finding**
-  - Auditing the starter `.env` configuration and live APIs revealed deprecated/preview model IDs (`gemini-3-flash-preview`, `deepseek/deepseek-chat`), single-bucket load on `gemini-4-hydrogen`, OpenRouter primary on `resume_validation`, and unbenchmarked candidates across Gemini 4 and OpenRouter.
-- **C. Evidence and repository baseline**
-  - **Baseline commit:** `cc83a03fd46e3bdde8fce760534f36be1fb25af8` (2026-12-09 21:12:20 +0530)
-  - **Completed OpenRouter Benchmark (2026-12-16):** Ran `scripts/run_evaluation.py --live` across all `14` samples (`job_classification`, `skill_extraction`, `job_matching`, `resume_validation`) for `deepseek/deepseek-v4.1-flash-1214`, `deepseek/deepseek-v4.1-flash-1017`, and `qwen/qwen4-35b-a3b` (`$0.007393` actual spend). **`deepseek/deepseek-v4.1-flash-1214`** scored `14/14 (100%)` across all 4 tasks with zero schema errors and was adopted as the Policy B OpenRouter fallback in local `.env`.
-- **D. Proposed improvement / Remaining Pending Action Item**
-  - **Pending Action Item (Gemini Half):** Once the user's Gemini prepaid Paid Tier identity verification clears, run `scripts/run_evaluation.py --live` across `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, and `gemini-4-neon`, verify live Gemini `responseJsonSchema` + `thinkingConfig` acceptance, and finalize `gemini-4-neon` vs `gemini-4-hydrogen` on Critical tasks (`resume_tailoring`, `resume_validation`).
-- **E. Expected benefits**
-  - Evidence-based Gemini primary selection per workflow and verified live Gemini schema/thinking behavior.
-- **F. Trade-offs and dependencies**
-  - **Dependencies:** Completion of Gemini prepaid identity verification on Google Cloud/AI Studio.
-- **G. Status:** `Under Review` *(Partially implemented: Policy B, `routing_version: 1.1.0`, priority tiers, and OpenRouter fallback `deepseek/deepseek-v4.1-flash-1214` live benchmark completed; Gemini half remains pending prepaid identity verification.)*
+_None currently. (`TR-008` was retired on 2026-12-17 after Gemini Paid Tier identity verification cleared, live Gemini `responseJsonSchema` + `thinkingConfig` probes and 14-sample benchmarks passed, and the Policy B `.env` stack with `RESUME_WRITING_MODEL=gemini-4-neon` was finalized in `PROJECT_STATUS.md`.)_
 
 ---
 
@@ -150,5 +403,5 @@ _None currently. (`TR-006` OpenRouter `$2.00` budget guardrails, circuit breaker
 
 | Pending Action / Decision Needed | Details / Impact | Linked Item |
 |---|---|---|
-| **1. Gemini Prepaid Identity Verification -> Live Benchmark** | User funded Gemini prepaid tier (currently awaiting identity verification). Once active, run `scripts/run_evaluation.py --live` on `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, and `gemini-4-neon` to verify live `responseJsonSchema` + `thinkingConfig` and finalize Critical task primaries. | `TR-008` |
-| **2. Bucket C Prioritization (Phase 8)** | Decide when to schedule `TR-011` (`feedback_analysis` SQL aggregates), `TR-013` (`scripts/worktree.ps1` helper), and `TR-019` (`ai_model_runs` provenance migration `0003`). | `TR-011`, `TR-013`, `TR-019` |
+| **1. Bucket C Prioritization (Phase 8)** | Decide when to schedule `TR-011` (`feedback_analysis` SQL aggregates), `TR-013` (`scripts/worktree.ps1` helper), and `TR-019` (`ai_model_runs` provenance migration `0003`). | `TR-011`, `TR-013`, `TR-019` |
+| **2. Automation & UX Upgrades (As of Dec 21, 2026)** | Decide which of `TR-020` (auto-package API/n8n bridge), `TR-021` (local `RenderCV`/Typst PDFs + Telegram delivery), `TR-022` (Telegram `/tailor` command), and `TR-023` (Telegram `[Mark Submitted]` button + `TELEGRAM_BOT_TOKEN` preflight) to approve for implementation. | `TR-020`, `TR-021`, `TR-022`, `TR-023` |

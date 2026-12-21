@@ -54,9 +54,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--candidate-id",
-        default="candidate_default",
+        default="default_candidate",
         help=(
-            "Candidate ID in SQLite (default: candidate_default; "
+            "Candidate ID in SQLite (default: default_candidate; "
             "ignored if --profile-yaml sets id)"
         ),
     )

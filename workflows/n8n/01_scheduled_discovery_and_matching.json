@@ -100,7 +100,7 @@
     {
       "parameters": {
         "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "=Job Hunt Digest:\nEvaluated: {{$json.evaluated}}\nRecommended (Apply): {{$json.recommended_apply}}\nHard-blocked: {{$json.hard_blocked}}\nTop #1 Score: {{$json.top_matches[0]?.overall_score ?? 'n/a'}} ({{$json.top_matches[0]?.job_id ?? 'none'}})",
+        "text": "=Job Hunt Digest\nEvaluated: {{$json.evaluated}} | Recommended: {{$json.recommended_apply}} | Blocked: {{$json.hard_blocked}}\n\nTop Matches:\n{{ ($json.top_matches || []).slice(0, 5).map((j, i) => `${i + 1}. ${j.company_name || 'Unknown'} — ${j.title || 'Role'} (${j.overall_score}/100)\\n   ID: ${j.job_id}\\n   Apply: ${j.primary_url || 'n/a'}`).join('\\n\\n') || 'None' }}",
         "additionalFields": {}
       },
       "id": "telegram-digest-01",

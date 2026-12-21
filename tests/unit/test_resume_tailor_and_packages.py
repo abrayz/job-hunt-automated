@@ -856,3 +856,148 @@ def test_qa_regressions_ai_cover_letter_validation_prompt_path_and_md_sanitizati
         assert "aarav.emp@example.com" not in "".join(captured_prompts)
     finally:
         db.close()
+
+
+def test_ai_resume_tailor_separates_multiple_roles_at_same_employer() -> None:
+    config = load_scoring_config(SCORING_CONFIG_PATH)
+    taxonomy = SkillTaxonomy.from_scoring_config(config)
+    candidate = CandidateProfile(
+        id="cand_multi_role",
+        full_name="Aarav Synthetic",
+        current_designation="Advanced App Engineering Analyst",
+        total_experience_years=4.0,
+        skills=[
+            CandidateSkill(name="Kubernetes", proficiency=SkillProficiency.PRODUCTION),
+            CandidateSkill(name="Terraform", proficiency=SkillProficiency.PRACTICAL),
+        ],
+        experiences=[
+            CandidateExperience(
+                employer="Accenture",
+                title="Advanced App Engineering Analyst",
+                start_date="2024-07",
+                is_current=True,
+                verified_achievements=[
+                    "Managed production Kubernetes clusters for enterprise workloads."
+                ],
+            ),
+            CandidateExperience(
+                employer="Accenture",
+                title="Advanced App Engineering Associate",
+                start_date="2022-08",
+                end_date="2024-07",
+                verified_achievements=[
+                    "Automated Terraform infrastructure provisioning for staging environments."
+                ],
+            ),
+        ],
+    )
+    facts = parse_candidate_facts(candidate)
+    analyst_ach = next(
+        f for f in facts
+        if f.fact_category == "achievement"
+        and "Kubernetes" in f.fact_text
+    )
+    assoc_ach = next(
+        f for f in facts
+        if f.fact_category == "achievement"
+        and "Terraform" in f.fact_text
+    )
+
+    job = NormalizedJob(
+        id="job_multi_role_01",
+        dedup_key="dedup_multi_role_01",
+        title="Platform Engineer",
+        company_name="CloudScale India",
+        location="Bengaluru",
+        work_mode=WorkMode.HYBRID,
+        required_skills=["Kubernetes", "Terraform"],
+        description="Operate Kubernetes clusters and Terraform modules.",
+        source_name="greenhouse_cloudscale",
+        source_url="https://boards.greenhouse.io/cloudscale/jobs/999",
+    )
+
+    def gem_handler(request: httpx.Request) -> httpx.Response:
+        res_json = {
+            "summary": "Platform Engineer with 4 years of verified experience in Kubernetes.",
+            "positioning_focus": "Kubernetes & Platform Engineering",
+            "skills_highlighted": ["Kubernetes", "Terraform"],
+            "experience_bullets": [
+                {
+                    "text": "Managed production Kubernetes clusters for enterprise workloads.",
+                    "source_fact_ids": [analyst_ach.id],
+                },
+                {
+                    "text": (
+                        "Automated Terraform infrastructure provisioning "
+                        "for staging environments."
+                    ),
+                    "source_fact_ids": [assoc_ach.id],
+                },
+            ],
+            "notes": [],
+        }
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": json.dumps(res_json)}]}}]},
+        )
+
+    def or_handler(request: httpx.Request) -> httpx.Response:
+        val_json = {
+            "passed": True,
+            "issues": [],
+            "inflated_skills": [],
+            "unsupported_claims": [],
+            "confidence_score": 0.99,
+        }
+        return httpx.Response(
+            200,
+            json={"id": "or_ok", "choices": [{"message": {"content": json.dumps(val_json)}}]},
+        )
+
+    reg = ProviderRegistry()
+    reg.register(
+        GeminiProvider(
+            api_key="AIzaFakeKey1234567890",
+            client=httpx.Client(transport=httpx.MockTransport(gem_handler)),
+        )
+    )
+    reg.register(
+        OpenRouterProvider(
+            api_key="sk-or-v1-fakekey123456",
+            client=httpx.Client(transport=httpx.MockTransport(or_handler)),
+        )
+    )
+    routing = RoutingConfig(
+        tasks={
+            "resume_tailoring": TaskRouteConfig(
+                preferred=ProviderModelTarget(provider="gemini", model="gemini-4-hydrogen"),
+                quality_threshold=0.95,
+                max_retries=0,
+            ),
+            "resume_validation": TaskRouteConfig(
+                preferred=ProviderModelTarget(
+                    provider="openrouter", model="deepseek/deepseek-v3.2"
+                ),
+                quality_threshold=0.95,
+                max_retries=0,
+            ),
+        }
+    )
+    router = TaskRouter(routing, reg)
+    tailor = ResumeTailor(config, taxonomy, task_router=router, prompts_dir=PROMPTS_DIR)
+    draft = tailor.generate_resume(job, candidate, facts, positioning_type="primary", use_ai=True)
+
+    assert draft.validation.passed is True
+    md = draft.content_markdown
+    analyst_hdr = "### Advanced App Engineering Analyst — Accenture (2024-07 – Present)"
+    assoc_hdr = "### Advanced App Engineering Associate — Accenture (2022-08 – 2024-07)"
+    assert analyst_hdr in md
+    assert assoc_hdr in md
+
+    analyst_block = md.split(analyst_hdr, 1)[1].split(assoc_hdr, 1)[0]
+    assoc_block = md.split(assoc_hdr, 1)[1]
+    assert "Managed production Kubernetes clusters" in analyst_block
+    assert "Automated Terraform infrastructure" not in analyst_block
+    assert "Automated Terraform infrastructure" in assoc_block
+    assert "Managed production Kubernetes clusters" not in assoc_block
+

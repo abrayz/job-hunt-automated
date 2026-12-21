@@ -90,19 +90,82 @@
     },
     {
       "parameters": {
-        "updates": ["callback_query"]
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 15
+            }
+          ]
+        }
       },
-      "id": "telegram-callback-04",
-      "name": "Telegram Button Callback",
-      "type": "n8n-nodes-base.telegramTrigger",
-      "typeVersion": 1.1,
-      "position": [200, 480],
+      "id": "schedule-poll-04",
+      "name": "Poll Telegram Every 15s",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 480]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/telegram/poll-callbacks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-poll-callbacks-04",
+      "name": "Poll Telegram Callbacks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 480],
       "credentials": {
-        "telegramApi": {
+        "httpBearerAuth": {
           "id": "CONFIGURE_IN_N8N",
-          "name": "Telegram Bot Account"
+          "name": "Local Python API Bearer Auth"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-callbacks-04",
+              "leftValue": "={{$json.count ?? 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-has-callbacks-04",
+      "name": "If Has Callbacks",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 480]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "callbacks",
+        "options": {}
+      },
+      "id": "split-callbacks-04",
+      "name": "Split Callbacks",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [920, 480]
     },
     {
       "parameters": {
@@ -140,7 +203,7 @@
       "name": "If Authorized Callback",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [440, 480]
+      "position": [1160, 480]
     },
     {
       "parameters": {
@@ -169,7 +232,7 @@
       "name": "If Human Approved",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [680, 480]
+      "position": [1400, 480]
     },
     {
       "parameters": {
@@ -198,7 +261,7 @@
       "name": "If Human Rejected",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [920, 600]
+      "position": [1640, 620]
     },
     {
       "parameters": {
@@ -217,11 +280,51 @@
       "name": "Approve Package in Python",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [920, 380],
+      "position": [1640, 380],
+      "onError": "continueRegularOutput",
       "credentials": {
         "httpBearerAuth": {
           "id": "CONFIGURE_IN_N8N",
           "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{$('Split Callbacks').item.json.callback_query.id}}",
+        "additionalFields": {
+          "text": "={{$json.error ? 'Approval blocked' : 'Package approved!'}}"
+        }
+      },
+      "id": "telegram-answer-approve-04",
+      "name": "Answer Approve Callback",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1880, 380],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "={{$json.error ? '⚠️ Approval blocked [' + $('Split Callbacks').item.json.callback_query.data.split(':')[1] + ']: ' + ($json.error.message || $json.error) : '✅ Approved [' + $json.package_id + '] (' + $json.status + '). Ready for manual submission.'}}",
+        "additionalFields": {}
+      },
+      "id": "telegram-confirm-approve-04",
+      "name": "Send Approve Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2120, 380],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
         }
       }
     },
@@ -242,11 +345,51 @@
       "name": "Reject Package in Python",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1160, 560],
+      "position": [1880, 620],
+      "onError": "continueRegularOutput",
       "credentials": {
         "httpBearerAuth": {
           "id": "CONFIGURE_IN_N8N",
           "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{$('Split Callbacks').item.json.callback_query.id}}",
+        "additionalFields": {
+          "text": "={{$json.error ? 'Rejection failed' : 'Package rejected.'}}"
+        }
+      },
+      "id": "telegram-answer-reject-04",
+      "name": "Answer Reject Callback",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2120, 620],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "={{$json.error ? '⚠️ Reject failed [' + $('Split Callbacks').item.json.callback_query.data.split(':')[1] + ']: ' + ($json.error.message || $json.error) : '❌ Rejected [' + $json.id + '].'}}",
+        "additionalFields": {}
+      },
+      "id": "telegram-confirm-reject-04",
+      "name": "Send Reject Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2360, 620],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
         }
       }
     }
@@ -261,7 +404,16 @@
     "Split Review Cards": {
       "main": [[{"node": "Send Approval Card", "type": "main", "index": 0}]]
     },
-    "Telegram Button Callback": {
+    "Poll Telegram Every 15s": {
+      "main": [[{"node": "Poll Telegram Callbacks", "type": "main", "index": 0}]]
+    },
+    "Poll Telegram Callbacks": {
+      "main": [[{"node": "If Has Callbacks", "type": "main", "index": 0}]]
+    },
+    "If Has Callbacks": {
+      "main": [[{"node": "Split Callbacks", "type": "main", "index": 0}], []]
+    },
+    "Split Callbacks": {
       "main": [[{"node": "If Authorized Callback", "type": "main", "index": 0}]]
     },
     "If Authorized Callback": {
@@ -273,11 +425,23 @@
         [{"node": "If Human Rejected", "type": "main", "index": 0}]
       ]
     },
+    "Approve Package in Python": {
+      "main": [[{"node": "Answer Approve Callback", "type": "main", "index": 0}]]
+    },
+    "Answer Approve Callback": {
+      "main": [[{"node": "Send Approve Confirmation", "type": "main", "index": 0}]]
+    },
     "If Human Rejected": {
       "main": [
         [{"node": "Reject Package in Python", "type": "main", "index": 0}],
         []
       ]
+    },
+    "Reject Package in Python": {
+      "main": [[{"node": "Answer Reject Callback", "type": "main", "index": 0}]]
+    },
+    "Answer Reject Callback": {
+      "main": [[{"node": "Send Reject Confirmation", "type": "main", "index": 0}]]
     }
   },
   "active": false,

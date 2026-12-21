@@ -70,15 +70,24 @@ $telegramChatId = if ($dotEnv.ContainsKey("TELEGRAM_CHAT_ID") -and $dotEnv["TELE
     $env:TELEGRAM_CHAT_ID
 }
 
+$telegramBotToken = if ($dotEnv.ContainsKey("TELEGRAM_BOT_TOKEN") -and $dotEnv["TELEGRAM_BOT_TOKEN"]) {
+    $dotEnv["TELEGRAM_BOT_TOKEN"]
+} else {
+    $env:TELEGRAM_BOT_TOKEN
+}
+
 if ([string]::IsNullOrWhiteSpace($apiToken) -or $apiToken.Length -lt 16) {
     throw "LOCAL_API_TOKEN must be set (>= 16 characters) in .env or environment."
 }
 if ([string]::IsNullOrWhiteSpace($telegramChatId)) {
     Write-Warning "TELEGRAM_CHAT_ID is not set; Telegram nodes in n8n will fail until configured."
 }
+if ([string]::IsNullOrWhiteSpace($telegramBotToken)) {
+    Write-Warning "TELEGRAM_BOT_TOKEN is not set; local Telegram button polling (/telegram/poll-callbacks) and PDF delivery will return HTTP 503 until configured in .env."
+}
 
 if ($CheckOnly) {
-    Write-Output "Preflight OK | host=$apiHost port=$apiPort token_len=$($apiToken.Length) telegram_set=$(-not [string]::IsNullOrWhiteSpace($telegramChatId)) n8n=$($n8nCmd.Source)"
+    Write-Output "Preflight OK | host=$apiHost port=$apiPort token_len=$($apiToken.Length) telegram_set=$(-not [string]::IsNullOrWhiteSpace($telegramChatId)) telegram_bot_token_set=$(-not [string]::IsNullOrWhiteSpace($telegramBotToken)) n8n=$($n8nCmd.Source)"
     exit 0
 }
 

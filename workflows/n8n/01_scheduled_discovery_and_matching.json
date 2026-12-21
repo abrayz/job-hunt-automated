@@ -99,15 +99,41 @@
     },
     {
       "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/packages/prepare",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"candidate_id\": \"default_candidate\",\n  \"max_packages\": 3,\n  \"min_score\": 75,\n  \"use_ai\": true,\n  \"with_cover_letter\": true\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "http-auto-prepare-01",
+      "name": "Auto Prepare Top Packages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 220],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
         "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "=Job Hunt Digest\nEvaluated: {{$json.evaluated}} | Recommended: {{$json.recommended_apply}} | Blocked: {{$json.hard_blocked}}\n\nTop Matches:\n{{ ($json.top_matches || []).slice(0, 5).map((j, i) => `${i + 1}. ${j.company_name || 'Unknown'} — ${j.title || 'Role'} (${j.overall_score}/100)\\n   ID: ${j.job_id}\\n   Apply: ${j.primary_url || 'n/a'}`).join('\\n\\n') || 'None' }}",
+        "text": "=Job Hunt Digest\nEvaluated: {{$('Run Python Matching').item.json.evaluated}} | Recommended: {{$('Run Python Matching').item.json.recommended_apply}} | Blocked: {{$('Run Python Matching').item.json.hard_blocked}}\nPrepared Packages: {{$json.prepared ?? 0}}\n\nTop Matches:\n{{ ($('Run Python Matching').item.json.top_matches || []).slice(0, 5).map((j, i) => `${i + 1}. ${j.company_name || 'Unknown'} — ${j.title || 'Role'} (${j.overall_score}/100)\\n   ID: ${j.job_id}\\n   Apply: ${j.primary_url || 'n/a'}`).join('\\n\\n') || 'None' }}",
         "additionalFields": {}
       },
       "id": "telegram-digest-01",
       "name": "Send Telegram Digest",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [1180, 220],
+      "position": [1420, 220],
       "credentials": {
         "telegramApi": {
           "id": "CONFIGURE_IN_N8N",
@@ -127,7 +153,10 @@
       "main": [[{"node": "If Any Recommended", "type": "main", "index": 0}]]
     },
     "If Any Recommended": {
-      "main": [[{"node": "Send Telegram Digest", "type": "main", "index": 0}], []]
+      "main": [[{"node": "Auto Prepare Top Packages", "type": "main", "index": 0}], []]
+    },
+    "Auto Prepare Top Packages": {
+      "main": [[{"node": "Send Telegram Digest", "type": "main", "index": 0}]]
     }
   },
   "active": false,

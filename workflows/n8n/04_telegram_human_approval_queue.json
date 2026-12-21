@@ -189,7 +189,7 @@
             {
               "id": "cond-valid-data-04",
               "leftValue": "={{String($json.callback_query?.data ?? '')}}",
-              "rightValue": "^(approve_primary|approve_alternative|reject):pkg_[0-9a-f]+$",
+              "rightValue": "^(approve_primary|approve_alternative|reject):pkg_[0-9a-f]+$|^mark_submitted:app_[0-9a-f]+$",
               "operator": {
                 "type": "string",
                 "operation": "regex"
@@ -312,15 +312,151 @@
     },
     {
       "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8787/packages/{{$('Approve Package in Python').item.json.package_id}}/send-telegram-pdf",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resume_choice: $('Split Callbacks').item.json.callback_query.data.startsWith('approve_alternative:') ? 'alternative' : 'primary' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-send-pdf-04",
+      "name": "Send Approved PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2120, 380],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
         "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "={{$json.error ? '⚠️ Approval blocked [' + $('Split Callbacks').item.json.callback_query.data.split(':')[1] + ']: ' + ($json.error.message || $json.error) : '✅ Approved [' + $json.package_id + '] (' + $json.status + '). Ready for manual submission.'}}",
-        "additionalFields": {}
+        "text": "={{$('Approve Package in Python').item.json.error ? '⚠️ Approval blocked [' + $('Split Callbacks').item.json.callback_query.data.split(':')[1] + ']: ' + ($('Approve Package in Python').item.json.error.message || $('Approve Package in Python').item.json.error) : '✅ Approved [' + $('Approve Package in Python').item.json.package_id + '] (' + $('Approve Package in Python').item.json.status + '). Tap below after manually submitting on the portal.'}}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Mark Submitted",
+                    "additionalFields": {
+                      "callback_data": "=mark_submitted:{{$('Approve Package in Python').item.json.id}}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
       "id": "telegram-confirm-approve-04",
       "name": "Send Approve Confirmation",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
-      "position": [2120, 380],
+      "position": [2360, 380],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-mark-submitted-04",
+              "leftValue": "={{String($json.callback_query.data)}}",
+              "rightValue": "mark_submitted:",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-mark-submitted-04",
+      "name": "If Mark Submitted",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1880, 820]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8787/applications/{{$json.callback_query.data.split(':')[1]}}/submit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"submission_channel\": \"portal\",\n  \"notes\": \"Marked submitted via Telegram button\"\n}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-mark-submitted-04",
+      "name": "Mark Application Submitted",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2120, 820],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{$('Split Callbacks').item.json.callback_query.id}}",
+        "additionalFields": {
+          "text": "={{$json.error ? 'Submit failed' : 'Marked as submitted!'}}"
+        }
+      },
+      "id": "telegram-answer-submit-04",
+      "name": "Answer Submit Callback",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2360, 820],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
+        "text": "={{$('Mark Application Submitted').item.json.error ? '⚠️ Submit update failed: ' + ($('Mark Application Submitted').item.json.error.message || $('Mark Application Submitted').item.json.error) : '📨 Submitted [' + $('Mark Application Submitted').item.json.id + ']! Workflow 03 will now track recruiter replies.'}}",
+        "additionalFields": {}
+      },
+      "id": "telegram-confirm-submit-04",
+      "name": "Send Submit Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2600, 820],
       "credentials": {
         "telegramApi": {
           "id": "CONFIGURE_IN_N8N",
@@ -429,13 +565,28 @@
       "main": [[{"node": "Answer Approve Callback", "type": "main", "index": 0}]]
     },
     "Answer Approve Callback": {
+      "main": [[{"node": "Send Approved PDF", "type": "main", "index": 0}]]
+    },
+    "Send Approved PDF": {
       "main": [[{"node": "Send Approve Confirmation", "type": "main", "index": 0}]]
     },
     "If Human Rejected": {
       "main": [
         [{"node": "Reject Package in Python", "type": "main", "index": 0}],
+        [{"node": "If Mark Submitted", "type": "main", "index": 0}]
+      ]
+    },
+    "If Mark Submitted": {
+      "main": [
+        [{"node": "Mark Application Submitted", "type": "main", "index": 0}],
         []
       ]
+    },
+    "Mark Application Submitted": {
+      "main": [[{"node": "Answer Submit Callback", "type": "main", "index": 0}]]
+    },
+    "Answer Submit Callback": {
+      "main": [[{"node": "Send Submit Confirmation", "type": "main", "index": 0}]]
     },
     "Reject Package in Python": {
       "main": [[{"node": "Answer Reject Callback", "type": "main", "index": 0}]]

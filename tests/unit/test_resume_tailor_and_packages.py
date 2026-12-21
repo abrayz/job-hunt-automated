@@ -572,7 +572,9 @@ def test_application_package_builder_persistence_pending_approval_and_dry_run(
             != live_res.alternative_draft.positioning_focus
         )
         assert live_res.package.cover_letter_text is not None
-        assert len(live_res.exported_files) == 4
+        assert len(live_res.exported_files) == 6
+        assert any(p.name == "resume_primary.pdf" for p in live_res.exported_files)
+        assert any(p.name == "resume_alternative.pdf" for p in live_res.exported_files)
         for exported_file in live_res.exported_files:
             assert exported_file.exists()
             assert exported_file.resolve().is_relative_to(out_dir.resolve())
@@ -707,7 +709,7 @@ def test_prepare_application_cli_no_pii_on_stdout_and_dry_run(
     )
     assert rc_cl == 0
     cl_stdout = capsys.readouterr().out
-    assert "exported=4" in cl_stdout
+    assert "exported=6" in cl_stdout
     assert "Aarav Synthetic" not in cl_stdout
     assert (pkg_dir / "cover_letter.md").exists()
 

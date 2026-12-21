@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import uuid
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,15 +21,28 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from ai import (
+    BudgetGuard,
+    GeminiProvider,
+    ModelRegistry,
+    OpenRouterProvider,
+    PerformanceTracker,
+    PricingCatalog,
+    ProviderRegistry,
+    RoutingConfig,
+    TaskRouter,
+)
 from api.auth import (
     validate_api_token_strength,
     validate_loopback_host,
     verify_bearer_token,
 )
 from applications.approval import ApprovalQueueService
+from applications.feedback import compute_feedback_aggregates
+from applications.package_builder import ApplicationPackageBuilder, resolve_safe_package_dir
 from applications.tracker import ApplicationTrackerService
-from core.config import load_yaml_config
-from core.contracts import utc_now_iso
+from core.config import load_app_settings, load_yaml_config
+from core.contracts import NormalizedJob, utc_now_iso
 from database.connection import DatabaseManager
 from database.migrations.runner import MigrationRunner
 from database.repositories import (
@@ -51,9 +68,14 @@ from ingestion.pipeline import (
     load_discovery_config,
     summary_as_dict,
 )
+from matching.ai_analyzer import sanitize_untrusted_jd
 from matching.config import load_scoring_config
-from matching.pipeline import MatchingPipeline
+from matching.pipeline import MatchingPipeline, row_to_normalized_job
 from matching.profile_loader import load_candidate_profile_yaml, sync_candidate_profile_to_db
+from matching.taxonomy import SkillTaxonomy
+from normalisation.normalizer import strip_html
+from resumes.pdf_compiler import compile_markdown_to_ats_pdf, load_local_contact_header
+from resumes.tailor import ResumeTailor
 
 logger = logging.getLogger("job_hunt.api")
 
@@ -86,6 +108,64 @@ class RejectPackageRequest(BaseModel):
     rejected_by: str = "candidate"
     rejection_reason: str
     preference_notes: str | None = None
+
+
+class PreparePackagesRequest(BaseModel):
+    candidate_id: str = "default_candidate"
+    max_packages: int = Field(default=3, ge=1, le=10)
+    min_score: float = Field(default=75.0, ge=0.0, le=100.0, allow_inf_nan=False)
+    use_ai: bool = True
+    with_cover_letter: bool = True
+    dry_run: bool = False
+    output_dir: str = "data/packages"
+
+
+class SendTelegramPDFRequest(BaseModel):
+    resume_choice: str = "primary"
+    output_dir: str = "data/packages"
+
+
+class SubmitApplicationRequest(BaseModel):
+    submission_channel: str = "portal"
+    notes: str | None = None
+
+
+class TelegramTailorRequest(BaseModel):
+    text: str
+    candidate_id: str = "default_candidate"
+    use_ai: bool = True
+    dry_run: bool = False
+    output_dir: str = "data/packages"
+
+
+_TITLE_TAG_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+def _validate_public_https_url(raw_url: str) -> str:
+    parsed = urlparse(raw_url.strip())
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError("Only public https:// job URLs are allowed.")
+    host = parsed.hostname.strip().lower()
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
+        raise ValueError(f"Blocked non-public host: {host}")
+    try:
+        ip_literal = ipaddress.ip_address(host)
+        if not ip_literal.is_global:
+            raise ValueError(f"Blocked non-public IP address: {host}")
+        return raw_url.strip()
+    except ValueError as exc:
+        if "Blocked non-public" in str(exc):
+            raise
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve host '{host}': {exc}") from exc
+    for info in infos:
+        addr = info[4][0]
+        ip_obj = ipaddress.ip_address(addr)
+        if not ip_obj.is_global:
+            raise ValueError(f"Blocked host '{host}' resolving to non-public IP {addr}.")
+    return raw_url.strip()
 
 
 class _PayloadTooLargeError(ValueError):
@@ -283,7 +363,10 @@ class LocalAPIServer:
         routing_config_path: str | Path = "config/model_routing.yaml",
         candidate_profile_path: str | Path = "data/candidate_profile.yaml",
         telegram_bot_token: str | None = None,
+        telegram_chat_id: str | None = None,
         telegram_http_transport: httpx.BaseTransport | None = None,
+        package_tailor_factory: Callable[[Any, Any, AIRunRepository | None, bool], ResumeTailor]
+        | None = None,
     ) -> None:
         self.host = validate_loopback_host(host)
         self.api_token = validate_api_token_strength(api_token)
@@ -298,8 +381,15 @@ class LocalAPIServer:
             if telegram_bot_token is not None
             else os.environ.get("TELEGRAM_BOT_TOKEN", "")
         )
+        raw_tg_chat = (
+            telegram_chat_id
+            if telegram_chat_id is not None
+            else os.environ.get("TELEGRAM_CHAT_ID", "")
+        )
         self.telegram_bot_token: str | None = raw_tg_token.strip() or None
+        self.telegram_chat_id: str | None = raw_tg_chat.strip() or None
         self.telegram_http_transport = telegram_http_transport
+        self.package_tailor_factory = package_tailor_factory
         self._lock = threading.RLock()
         self._telegram_lock = threading.Lock()
         self._telegram_offset: int | None = None
@@ -378,7 +468,59 @@ class LocalAPIServer:
         except (TypeError, ValueError):
             return None
 
-    def _poll_telegram_callbacks(self, ai_repo: AIRunRepository) -> tuple[int, dict[str, Any]]:
+    def _build_tailor(
+        self,
+        scoring_config: Any,
+        taxonomy: SkillTaxonomy,
+        ai_repo: AIRunRepository | None,
+        use_ai: bool,
+    ) -> ResumeTailor:
+        if self.package_tailor_factory is not None:
+            return self.package_tailor_factory(scoring_config, taxonomy, ai_repo, use_ai)
+        router: TaskRouter | None = None
+        if use_ai:
+            settings = load_app_settings()
+            routing_path = (
+                self.routing_config_path
+                if self.routing_config_path.exists()
+                else Path(settings.paths.model_routing)
+            )
+            routing = RoutingConfig.from_yaml(routing_path)
+            registry = ProviderRegistry()
+            registry.register(GeminiProvider())
+            registry.register(OpenRouterProvider())
+            model_reg = (
+                ModelRegistry.from_yaml(settings.paths.model_registry)
+                if Path(settings.paths.model_registry).exists()
+                else None
+            )
+            pricing = (
+                PricingCatalog.from_yaml(settings.paths.pricing)
+                if Path(settings.paths.pricing).exists()
+                else PricingCatalog()
+            )
+            tracker = PerformanceTracker(ai_repo) if ai_repo is not None else None
+            router = TaskRouter(
+                routing_config=routing,
+                provider_registry=registry,
+                pricing_catalog=pricing,
+                performance_tracker=tracker,
+                model_registry=model_reg,
+                budget_guard=BudgetGuard(ai_run_repo=ai_repo),
+            )
+        return ResumeTailor(
+            scoring_config,
+            taxonomy,
+            task_router=router,
+            ai_run_repo=ai_repo,
+        )
+
+    def _poll_telegram_callbacks(
+        self,
+        ai_repo: AIRunRepository,
+        *,
+        include_commands: bool = False,
+    ) -> tuple[int, dict[str, Any]]:
         token = self.telegram_bot_token
         if not token:
             return (
@@ -391,9 +533,12 @@ class LocalAPIServer:
             if self._telegram_offset is None:
                 self._telegram_offset = self._load_persisted_telegram_offset()
 
+            allowed_updates = ["callback_query", "message"] if include_commands else [
+                "callback_query"
+            ]
             payload: dict[str, Any] = {
                 "timeout": 0,
-                "allowed_updates": ["callback_query"],
+                "allowed_updates": allowed_updates,
             }
             if self._telegram_offset is not None:
                 payload["offset"] = self._telegram_offset
@@ -435,6 +580,7 @@ class LocalAPIServer:
 
             updates = data.get("result") or []
             callbacks: list[dict[str, Any]] = []
+            commands: list[dict[str, Any]] = []
             max_update_id: int | None = None
             for upd in updates:
                 if not isinstance(upd, dict):
@@ -445,6 +591,12 @@ class LocalAPIServer:
                 cb = upd.get("callback_query")
                 if isinstance(cb, dict):
                     callbacks.append({"update_id": uid, "callback_query": cb})
+                if include_commands:
+                    msg = upd.get("message")
+                    if isinstance(msg, dict):
+                        txt = str(msg.get("text") or "").strip()
+                        if txt.lower().startswith("/tailor "):
+                            commands.append({"update_id": uid, "message": msg, "text": txt})
 
             if max_update_id is not None:
                 self._telegram_offset = max_update_id + 1
@@ -455,14 +607,96 @@ class LocalAPIServer:
                     metadata={"next_offset": self._telegram_offset},
                 )
 
+            result: dict[str, Any] = {
+                "count": len(callbacks),
+                "next_offset": self._telegram_offset,
+                "callbacks": callbacks,
+            }
+            if include_commands:
+                result["command_count"] = len(commands)
+                result["commands"] = commands
+            return (HTTPStatus.OK, result)
+
+    def _send_telegram_pdf(
+        self,
+        package_id: str,
+        req: SendTelegramPDFRequest,
+        pkg_repo: ResumePackageRepository,
+    ) -> tuple[int, dict[str, Any]]:
+        token = self.telegram_bot_token
+        chat_id = self.telegram_chat_id
+        if not token or not chat_id:
             return (
-                HTTPStatus.OK,
-                {
-                    "count": len(callbacks),
-                    "next_offset": self._telegram_offset,
-                    "callbacks": callbacks,
-                },
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be configured in .env"},
             )
+        choice = req.resume_choice.strip().lower()
+        if choice not in {"primary", "alternative"}:
+            raise ValueError("resume_choice must be 'primary' or 'alternative'.")
+
+        pkg = pkg_repo.get_application_package(package_id)
+        if pkg is None:
+            raise KeyError(package_id)
+
+        version_id = (
+            pkg.get("alternative_resume_version_id")
+            if choice == "alternative"
+            else pkg.get("primary_resume_version_id")
+        )
+        if not version_id:
+            raise ValueError(f"Package {package_id} has no {choice} resume version.")
+        rver = pkg_repo.get_resume_version(str(version_id))
+        if rver is None:
+            raise KeyError(str(version_id))
+
+        target_dir = resolve_safe_package_dir(req.output_dir, str(pkg["job_id"]))
+        pdf_path = (target_dir / f"resume_{choice}.pdf").resolve()
+        if not pdf_path.is_relative_to(target_dir):
+            raise ValueError("Unsafe PDF artifact path.")
+        if not pdf_path.exists():
+            contact_line = load_local_contact_header(self.candidate_profile_path)
+            compile_markdown_to_ats_pdf(
+                str(rver["content_markdown"]),
+                pdf_path,
+                contact_line=contact_line,
+            )
+
+        caption = (
+            f"Tailored {choice.title()} Resume [{package_id}] ({rver.get('positioning_focus')})"
+        )
+        pdf_bytes = pdf_path.read_bytes()
+        url = f"https://api.telegram.org/bot{token}/sendDocument"
+        try:
+            with httpx.Client(
+                timeout=20.0, transport=self.telegram_http_transport
+            ) as client:
+                resp = client.post(
+                    url,
+                    data={"chat_id": chat_id, "caption": caption[:1024]},
+                    files={"document": (pdf_path.name, pdf_bytes, "application/pdf")},
+                )
+        except httpx.HTTPError as exc:
+            safe_msg = str(exc).replace(token, "[REDACTED_TELEGRAM_TOKEN]")
+            return (
+                HTTPStatus.BAD_GATEWAY,
+                {"error": f"Telegram sendDocument failed: {safe_msg}"},
+            )
+
+        if resp.status_code != 200:
+            safe_body = resp.text.replace(token, "[REDACTED_TELEGRAM_TOKEN]")
+            return (
+                HTTPStatus.BAD_GATEWAY,
+                {"error": f"Telegram sendDocument HTTP {resp.status_code}: {safe_body[:300]}"},
+            )
+        return (
+            HTTPStatus.OK,
+            {
+                "sent": True,
+                "package_id": package_id,
+                "resume_choice": choice,
+                "filename": pdf_path.name,
+            },
+        )
 
     def dispatch(
         self,
@@ -681,8 +915,267 @@ class LocalAPIServer:
             outcome = process_recruiter_reply(payload, app_repo)
             return (HTTPStatus.OK, outcome)
 
+        if method == "POST" and path.startswith("/applications/") and path.endswith("/submit"):
+            inner = path[len("/applications/") : -len("/submit")].strip("/")
+            if inner and "/" not in inner:
+                app_id = unquote(inner)
+                req = SubmitApplicationRequest.model_validate(body)
+                if tracker.app_repo.get_application(app_id) is None:
+                    raise KeyError(app_id)
+                updated = tracker.record_manual_submission(
+                    app_id,
+                    submission_channel=req.submission_channel,
+                    notes=req.notes,
+                )
+                return (HTTPStatus.OK, updated)
+
+        if method == "POST" and path == "/packages/prepare":
+            req = PreparePackagesRequest.model_validate(body)
+            started_at = utc_now_iso()
+            profile = cand_repo.get_profile(req.candidate_id)
+            if profile is None:
+                raise KeyError(f"Candidate profile '{req.candidate_id}' not found")
+            scoring_config = load_scoring_config(self.scoring_config_path)
+            taxonomy = SkillTaxonomy.from_scoring_config(scoring_config)
+            ranked = eval_repo.list_ranked_evaluations(
+                req.candidate_id,
+                only_should_apply=True,
+                limit=200,
+            )
+            conn = self.db_manager.connect()
+            existing_pkg_jobs = {
+                str(r["job_id"])
+                for r in conn.execute(
+                    "SELECT job_id FROM application_packages WHERE candidate_id = ?;",
+                    (req.candidate_id,),
+                ).fetchall()
+            }
+            existing_app_jobs = {
+                str(r["job_id"])
+                for r in conn.execute(
+                    "SELECT job_id FROM applications WHERE candidate_id = ?;",
+                    (req.candidate_id,),
+                ).fetchall()
+            }
+            skip_jobs = existing_pkg_jobs | existing_app_jobs
+            selected_jobs: list[NormalizedJob] = []
+            skipped_existing = 0
+            for item in ranked:
+                if float(item["overall_score"]) < req.min_score:
+                    continue
+                jid = str(item["job_id"])
+                if jid in skip_jobs:
+                    skipped_existing += 1
+                    continue
+                jrow = conn.execute("SELECT * FROM jobs WHERE id = ?;", (jid,)).fetchone()
+                if jrow is None:
+                    continue
+                sources = job_repo.get_job_sources(jid)
+                selected_jobs.append(row_to_normalized_job(dict(jrow), sources))
+                if len(selected_jobs) >= req.max_packages:
+                    break
+
+            tailor = self._build_tailor(
+                scoring_config,
+                taxonomy,
+                None if req.dry_run else ai_repo,
+                req.use_ai,
+            )
+            builder = ApplicationPackageBuilder(
+                cand_repo, job_repo, pkg_repo, tailor, evaluation_repo=eval_repo
+            )
+            contact_line = load_local_contact_header(self.candidate_profile_path)
+            export_dir = None if req.dry_run or not req.output_dir else req.output_dir
+            prepared_items: list[dict[str, Any]] = []
+            passed_count = 0
+            for job in selected_jobs:
+                res = builder.prepare_package(
+                    job,
+                    profile,
+                    with_cover_letter=req.with_cover_letter,
+                    use_ai=req.use_ai,
+                    dry_run=req.dry_run,
+                    output_dir=export_dir,
+                    contact_line=contact_line,
+                )
+                if res.package.factual_validation_passed:
+                    passed_count += 1
+                prepared_items.append(
+                    {
+                        "package_id": res.package_id or "dry_run",
+                        "job_id": job.id,
+                        "company_name": job.company_name,
+                        "job_title": job.title,
+                        "factual_validation_passed": res.package.factual_validation_passed,
+                        "approval_status": res.package.approval_status.value,
+                        "primary_positioning_focus": res.primary_draft.positioning_focus,
+                        "alternative_positioning_focus": res.alternative_draft.positioning_focus,
+                        "exported_count": len(res.exported_files),
+                    }
+                )
+            summary_payload: dict[str, Any] = {
+                "candidate_id": req.candidate_id,
+                "prepared": len(prepared_items),
+                "validation_passed": passed_count,
+                "skipped_existing": skipped_existing,
+                "packages": prepared_items,
+            }
+            summary_payload["workflow_run_id"] = self._record_workflow_run(
+                workflow_name="packages_prepare",
+                trigger_source="local_api",
+                status="completed",
+                summary_data={k: v for k, v in summary_payload.items() if k != "packages"},
+                started_at=started_at,
+            )
+            return (HTTPStatus.OK, summary_payload)
+
+        if (
+            method == "POST"
+            and path.startswith("/packages/")
+            and path.endswith("/send-telegram-pdf")
+        ):
+            inner = path[len("/packages/") : -len("/send-telegram-pdf")].strip("/")
+            if inner and "/" not in inner:
+                req = SendTelegramPDFRequest.model_validate(body)
+                return self._send_telegram_pdf(unquote(inner), req, pkg_repo)
+
         if method == "POST" and path == "/telegram/poll-callbacks":
-            return self._poll_telegram_callbacks(ai_repo)
+            include_cmds = bool(body.get("include_commands", False))
+            return self._poll_telegram_callbacks(ai_repo, include_commands=include_cmds)
+
+        if method == "POST" and path == "/telegram/tailor":
+            req = TelegramTailorRequest.model_validate(body)
+            profile = cand_repo.get_profile(req.candidate_id)
+            if profile is None:
+                raise KeyError(f"Candidate profile '{req.candidate_id}' not found")
+            raw_text = req.text.strip()
+            if raw_text.lower().startswith("/tailor "):
+                raw_text = raw_text[8:].strip()
+            if not raw_text:
+                raise ValueError("Provide a public https:// job URL or job description text.")
+
+            job_title = "Submitted Role"
+            company_name = "Submitted Company"
+            source_url = "https://manual.local/telegram-tailor"
+            desc_text = raw_text
+            if raw_text.lower().startswith(("http://", "https://")):
+                safe_url = _validate_public_https_url(raw_text)
+                source_url = safe_url
+                try:
+                    with httpx.Client(
+                        timeout=15.0,
+                        follow_redirects=False,
+                        transport=self.telegram_http_transport,
+                    ) as client:
+                        fetch_resp = client.get(
+                            safe_url,
+                            headers={"User-Agent": "JobHuntAutomation/3.0"},
+                        )
+                except httpx.HTTPError as exc:
+                    return (
+                        HTTPStatus.BAD_GATEWAY,
+                        {"error": f"Failed to fetch job URL: {exc}"},
+                    )
+                if fetch_resp.status_code in {401, 403, 429}:
+                    return (
+                        HTTPStatus.BAD_GATEWAY,
+                        {
+                            "error": (
+                                f"Target site returned HTTP {fetch_resp.status_code}; "
+                                "paste the JD text directly instead (never bypassing protections)."
+                            )
+                        },
+                    )
+                if fetch_resp.status_code >= 400:
+                    return (
+                        HTTPStatus.BAD_GATEWAY,
+                        {"error": f"Target site returned HTTP {fetch_resp.status_code}."},
+                    )
+                body_text = fetch_resp.text
+                title_match = _TITLE_TAG_RE.search(body_text)
+                if title_match:
+                    raw_title = strip_html(title_match.group(1)).strip()
+                    if raw_title:
+                        job_title = raw_title[:120]
+                parsed_host = urlparse(safe_url).hostname or "company"
+                company_name = parsed_host.removeprefix("www.").split(".")[0].title()
+                desc_text = strip_html(body_text)[:12000]
+            else:
+                first_line = raw_text.splitlines()[0].strip()
+                if 3 <= len(first_line) <= 100:
+                    job_title = first_line
+
+            sanitized_desc, _ = sanitize_untrusted_jd(desc_text)
+            dedup_key = hashlib.sha256(
+                f"telegram:{source_url}:{job_title}:{company_name}".encode()
+            ).hexdigest()[:24]
+            job = NormalizedJob(
+                id=f"job_tg_{dedup_key[:12]}",
+                dedup_key=dedup_key,
+                title=job_title,
+                company_name=company_name,
+                description=sanitized_desc,
+                source_name="telegram_on_demand",
+                source_url=source_url,
+            )
+            if not req.dry_run:
+                job_repo.upsert_job_with_source(
+                    job, external_job_id=job.id, ats_platform="telegram"
+                )
+            scoring_config = load_scoring_config(self.scoring_config_path)
+            taxonomy = SkillTaxonomy.from_scoring_config(scoring_config)
+            pipeline = MatchingPipeline(
+                scoring_config,
+                job_repository=job_repo,
+                evaluation_repository=None if req.dry_run else eval_repo,
+                taxonomy=taxonomy,
+            )
+            eval_summary = pipeline.run(
+                profile,
+                jobs=[job],
+                dry_run=req.dry_run,
+            )
+            eval_result = eval_summary.evaluations[0].result if eval_summary.evaluations else None
+            tailor = self._build_tailor(
+                scoring_config,
+                taxonomy,
+                None if req.dry_run else ai_repo,
+                req.use_ai,
+            )
+            builder = ApplicationPackageBuilder(
+                cand_repo, job_repo, pkg_repo, tailor, evaluation_repo=eval_repo
+            )
+            contact_line = load_local_contact_header(self.candidate_profile_path)
+            export_dir = None if req.dry_run or not req.output_dir else req.output_dir
+            pkg_res = builder.prepare_package(
+                job,
+                profile,
+                evaluation=eval_result,
+                use_ai=req.use_ai,
+                dry_run=req.dry_run,
+                output_dir=export_dir,
+                contact_line=contact_line,
+            )
+            return (
+                HTTPStatus.OK,
+                {
+                    "package_id": pkg_res.package_id or "dry_run",
+                    "job_id": job.id,
+                    "company_name": job.company_name,
+                    "job_title": job.title,
+                    "overall_score": eval_result.overall_score if eval_result else None,
+                    "factual_validation_passed": pkg_res.package.factual_validation_passed,
+                    "primary_positioning_focus": pkg_res.primary_draft.positioning_focus,
+                    "alternative_positioning_focus": pkg_res.alternative_draft.positioning_focus,
+                    "primary_url": job.source_url,
+                },
+            )
+
+        if method == "GET" and path == "/feedback/summary":
+            candidate_id = (
+                _first_query(query, "candidate_id", "default_candidate") or "default_candidate"
+            )
+            return (HTTPStatus.OK, compute_feedback_aggregates(self.db_manager, candidate_id))
 
         if method == "GET" and path == "/ai/performance":
             task_name = _first_query(query, "task_name")

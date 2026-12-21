@@ -51,11 +51,71 @@
           "name": "Local Python API Bearer Auth"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-new-alert-jobs-02",
+              "leftValue": "={{$json.new_jobs ?? 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-new-alert-jobs-02",
+      "name": "If New Alert Jobs",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/matching/run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"candidate_id\": \"default_candidate\",\n  \"limit\": 300,\n  \"top\": 10,\n  \"dry_run\": false\n}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "http-matching-after-alert-02",
+      "name": "Run Matching After Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 260],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
     }
   ],
   "connections": {
     "Gmail Job Alerts Trigger": {
       "main": [[{"node": "Ingest Job Alert Email", "type": "main", "index": 0}]]
+    },
+    "Ingest Job Alert Email": {
+      "main": [[{"node": "If New Alert Jobs", "type": "main", "index": 0}]]
+    },
+    "If New Alert Jobs": {
+      "main": [[{"node": "Run Matching After Alert", "type": "main", "index": 0}], []]
     }
   },
   "active": false,

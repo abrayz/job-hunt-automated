@@ -59,6 +59,7 @@ class ResumePackageRepository:
         content_markdown: str,
         source_fact_ids: Sequence[str],
         model_run_id: str | None = None,
+        validation_model_run_id: str | None = None,
         factual_validation_passed: bool = False,
     ) -> str:
         """Persist a versioned tailored resume record with exact source-fact provenance."""
@@ -76,13 +77,22 @@ class ResumePackageRepository:
         created_at = utc_now_iso()
 
         with self.db_manager.transaction() as conn:
+            resolved_val_run_id: str | None = validation_model_run_id
+            if resolved_val_run_id is not None:
+                exists = conn.execute(
+                    "SELECT 1 FROM ai_model_runs WHERE id = ?;",
+                    (resolved_val_run_id,),
+                ).fetchone()
+                if exists is None:
+                    resolved_val_run_id = None
             conn.execute(
                 """
                 INSERT INTO resume_versions (
                     id, candidate_id, base_resume_id, job_id, positioning_type,
                     positioning_focus, content_markdown, source_facts_json,
-                    model_run_id, factual_validation_passed, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    model_run_id, validation_model_run_id,
+                    factual_validation_passed, created_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     version_id,
@@ -94,6 +104,7 @@ class ResumePackageRepository:
                     content_markdown,
                     json.dumps(fact_ids, ensure_ascii=False),
                     model_run_id,
+                    resolved_val_run_id,
                     int(bool(factual_validation_passed)),
                     created_at,
                 ),
@@ -154,6 +165,7 @@ class ResumePackageRepository:
         cover_letter_text: str | None = None,
         application_notes: str | None = None,
         recommended_positioning: str,
+        cover_letter_model_run_id: str | None = None,
         factual_validation_passed: bool = False,
     ) -> str:
         """Persist an application package strictly in 'pending_approval' state.
@@ -167,15 +179,23 @@ class ResumePackageRepository:
         created_at = utc_now_iso()
 
         with self.db_manager.transaction() as conn:
+            resolved_cl_run_id: str | None = cover_letter_model_run_id
+            if resolved_cl_run_id is not None:
+                exists = conn.execute(
+                    "SELECT 1 FROM ai_model_runs WHERE id = ?;",
+                    (resolved_cl_run_id,),
+                ).fetchone()
+                if exists is None:
+                    resolved_cl_run_id = None
             conn.execute(
                 """
                 INSERT INTO application_packages (
                     id, job_id, candidate_id, primary_resume_version_id,
                     alternative_resume_version_id, cover_letter_text,
-                    application_notes, recommended_positioning,
-                    factual_validation_passed, approval_status,
-                    approved_by, approved_at_utc, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?);
+                    cover_letter_model_run_id, application_notes,
+                    recommended_positioning, factual_validation_passed,
+                    approval_status, approved_by, approved_at_utc, created_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?);
                 """,
                 (
                     package_id,
@@ -184,6 +204,7 @@ class ResumePackageRepository:
                     primary_resume_version_id,
                     alternative_resume_version_id,
                     cover_letter_text,
+                    resolved_cl_run_id,
                     application_notes,
                     recommended_positioning,
                     int(bool(factual_validation_passed)),

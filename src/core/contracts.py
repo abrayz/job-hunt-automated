@@ -110,6 +110,7 @@ class ModelRunRecord(BaseModel):
     provider_id: str
     model_id: str
     job_id: str | None = None
+    candidate_id: str | None = None
     application_id: str | None = None
     application_package_id: str | None = None
     prompt_version: str | None = None

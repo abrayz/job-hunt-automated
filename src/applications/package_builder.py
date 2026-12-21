@@ -23,6 +23,7 @@ from database.repositories.jobs import JobRepository
 from database.repositories.packages import ResumePackageRepository
 from matching.profile_loader import sync_candidate_profile_to_db
 from resumes.parser import parse_candidate_facts, sync_resume_facts_to_db
+from resumes.pdf_compiler import compile_markdown_to_ats_pdf
 from resumes.tailor import GeneratedResumeDraft, ResumeTailor
 from resumes.validator import FactualValidationResult, validate_cover_letter_claims
 
@@ -209,6 +210,8 @@ class ApplicationPackageBuilder:
         alternative_draft: GeneratedResumeDraft,
         cover_letter_text: str | None,
         application_notes: str,
+        contact_line: str | None = None,
+        export_pdf: bool = True,
     ) -> list[Path]:
         target_dir = resolve_safe_package_dir(output_dir, job_id)
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -228,6 +231,17 @@ class ApplicationPackageBuilder:
                 raise ValueError(f"Unsafe artifact file path: {out_path}")
             out_path.write_text(content, encoding="utf-8")
             exported.append(out_path)
+
+        if export_pdf:
+            for pdf_name, md_text in (
+                ("resume_primary.pdf", primary_draft.content_markdown),
+                ("resume_alternative.pdf", alternative_draft.content_markdown),
+            ):
+                pdf_path = (target_dir / pdf_name).resolve()
+                if not pdf_path.is_relative_to(target_dir):
+                    raise ValueError(f"Unsafe PDF artifact path: {pdf_path}")
+                compile_markdown_to_ats_pdf(md_text, pdf_path, contact_line=contact_line)
+                exported.append(pdf_path)
         return exported
 
     def prepare_package(
@@ -242,6 +256,8 @@ class ApplicationPackageBuilder:
         use_ai: bool = False,
         dry_run: bool = False,
         output_dir: Path | str | None = None,
+        contact_line: str | None = None,
+        export_pdf: bool = True,
     ) -> PreparedPackageResult:
         """Prepare a dual-resume pending_approval application package for one job."""
         resolved_base_resume_id = base_resume_id
@@ -308,8 +324,9 @@ class ApplicationPackageBuilder:
 
         cover_letter_text: str | None = None
         cover_letter_validation: FactualValidationResult | None = None
+        cl_run_id: str | None = None
         if with_cover_letter:
-            cover_letter_text, cl_fact_ids, _cl_run_id = self.tailor.generate_cover_letter(
+            cover_letter_text, cl_fact_ids, cl_run_id = self.tailor.generate_cover_letter(
                 job,
                 candidate,
                 facts,
@@ -371,6 +388,7 @@ class ApplicationPackageBuilder:
             content_markdown=primary_draft.content_markdown,
             source_fact_ids=primary_draft.source_fact_ids,
             model_run_id=primary_draft.model_run_id,
+            validation_model_run_id=primary_draft.validation.ai_model_run_id,
             factual_validation_passed=primary_draft.validation.passed,
         )
         alt_ver_id = self.package_repo.save_resume_version(
@@ -382,6 +400,7 @@ class ApplicationPackageBuilder:
             content_markdown=alternative_draft.content_markdown,
             source_fact_ids=alternative_draft.source_fact_ids,
             model_run_id=alternative_draft.model_run_id,
+            validation_model_run_id=alternative_draft.validation.ai_model_run_id,
             factual_validation_passed=alternative_draft.validation.passed,
         )
         # Hard invariant: always persisted strictly as 'pending_approval';
@@ -392,10 +411,30 @@ class ApplicationPackageBuilder:
             primary_resume_version_id=primary_ver_id,
             alternative_resume_version_id=alt_ver_id,
             cover_letter_text=cover_letter_text,
+            cover_letter_model_run_id=cl_run_id,
             application_notes=application_notes,
             recommended_positioning=primary_draft.positioning_focus,
             factual_validation_passed=package_passed,
         )
+
+        if self.tailor.ai_run_repo is not None:
+            provenance_ids = [
+                rid
+                for rid in (
+                    primary_draft.model_run_id,
+                    primary_draft.validation.ai_model_run_id,
+                    alternative_draft.model_run_id,
+                    alternative_draft.validation.ai_model_run_id,
+                    cl_run_id,
+                )
+                if rid
+            ]
+            if provenance_ids:
+                self.tailor.ai_run_repo.backfill_package_provenance(
+                    provenance_ids,
+                    application_package_id=package_id,
+                    candidate_id=candidate.id,
+                )
 
         stored_pkg = self.package_repo.get_application_package(package_id)
         created_at = (
@@ -423,6 +462,8 @@ class ApplicationPackageBuilder:
                 alternative_draft=alternative_draft,
                 cover_letter_text=cover_letter_text,
                 application_notes=application_notes,
+                contact_line=contact_line,
+                export_pdf=export_pdf,
             )
 
         return PreparedPackageResult(

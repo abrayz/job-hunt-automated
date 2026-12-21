@@ -758,8 +758,12 @@ class ApplicationRepository:
             for rid in (
                 latest_eval.get("model_run_id") if latest_eval else None,
                 selected_rver.get("model_run_id") if selected_rver else None,
+                selected_rver.get("validation_model_run_id") if selected_rver else None,
                 primary_rver.get("model_run_id") if primary_rver else None,
+                primary_rver.get("validation_model_run_id") if primary_rver else None,
                 alternative_rver.get("model_run_id") if alternative_rver else None,
+                alternative_rver.get("validation_model_run_id") if alternative_rver else None,
+                pkg.get("cover_letter_model_run_id") if pkg else None,
             )
             if rid
         }

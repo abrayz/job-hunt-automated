@@ -382,16 +382,26 @@ def test_n8n_workflow_exports_are_valid_sanitised_and_execute_command_free() -> 
     wf04_nodes = {n["name"]: n for n in wf04["nodes"]}
     assert "Poll Telegram Callbacks" in wf04_nodes
     assert "Answer Approve Callback" in wf04_nodes
+    assert "Send Approved PDF" in wf04_nodes
     assert "Send Approve Confirmation" in wf04_nodes
+    assert "If Mark Submitted" in wf04_nodes
+    assert "Mark Application Submitted" in wf04_nodes
     assert "If Authorized Callback" in wf04_nodes
     assert "If Human Rejected" in wf04_nodes
     auth_exprs = json.dumps(wf04_nodes["If Authorized Callback"]["parameters"]["conditions"])
     assert "TELEGRAM_CHAT_ID" in auth_exprs
     assert "approve_primary|approve_alternative|reject" in auth_exprs
+    assert "mark_submitted" in auth_exprs
 
     wf01 = json.loads((workflows_dir / "01_scheduled_discovery_and_matching.json").read_text())
     wf01_nodes = {n["name"]: n for n in wf01["nodes"]}
+    assert "Auto Prepare Top Packages" in wf01_nodes
     assert "primary_url" in wf01_nodes["Send Telegram Digest"]["parameters"]["text"]
+
+    wf02 = json.loads((workflows_dir / "02_gmail_job_alerts_ingestion.json").read_text())
+    wf02_nodes = {n["name"]: n for n in wf02["nodes"]}
+    assert "If New Alert Jobs" in wf02_nodes
+    assert "Run Matching After Alert" in wf02_nodes
 
 
 def test_phase6b_qa_regressions_email_alerts_and_recruiter_replies() -> None:

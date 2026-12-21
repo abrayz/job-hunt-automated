@@ -749,6 +749,7 @@ class ResumeTailor:
             response_schema=ResumeTailoringAIOutput,
             context={
                 "job_id": job.id,
+                "candidate_id": candidate.id,
                 "positioning_type": positioning_type,
                 "prompt_version": prompt_version,
             },
@@ -1309,6 +1310,7 @@ class ResumeTailor:
             response_schema=CoverLetterAIOutput,
             context={
                 "job_id": job.id,
+                "candidate_id": candidate.id,
                 "artifact_type": "cover_letter",
                 "prompt_version": prompt_version,
             },

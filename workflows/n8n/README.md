@@ -21,7 +21,18 @@ Sanitised n8n workflows coordinating discovery, Gmail job alerts, recruiter repl
    - Create an n8n **Header/Bearer Auth** credential (`httpBearerAuth`) named `Local Python API Bearer Auth` whose token matches `LOCAL_API_TOKEN`.
    - Bind `Gmail OAuth2 Account` and `Telegram Bot Account` credentials in the n8n UI after importing workflows from `workflows/n8n/`, and toggle Workflow `04` **Active** so 15-second callback polling runs automatically.
    - For `02_gmail_job_alerts_ingestion.json`, ensure your Gmail filter applies the `"Job Alerts"` label (`q: label:"Job Alerts"`).
-3. Start the Python localhost bridge:
+3. Start the Python localhost bridge (and n8n):
    ```powershell
-   .\.venv\Scripts\python.exe scripts\run_api_server.py --db data\job_hunt.db
+   .\scripts\start_local_orchestration.ps1
    ```
+
+## Local API Endpoints
+- `POST /discovery/run` — Execute enabled ToS-safe ATS/API discovery adapters.
+- `POST /matching/run` — Deterministic + optional AI job matching returning enriched `top_matches` (`company_name`, `title`, `primary_url`).
+- `POST /packages/prepare` — Bounded auto-package preparation (`max_packages`, `min_score`) skipping already-packaged jobs and compiling local ATS PDFs (`TR-020`, `TR-021`).
+- `GET /approval-queue` & `POST /approval-queue/{package_id}/{approve,reject}` — Human-in-the-loop review and gating.
+- `POST /packages/{package_id}/send-telegram-pdf` — Locally rehydrate contact header and send the selected tailored PDF via Telegram `sendDocument` (`TR-021`).
+- `POST /applications/{application_id}/submit` — Mark an approved application as manually submitted so Workflow `03` tracks recruiter replies (`TR-023`).
+- `POST /telegram/poll-callbacks` — Outbound `getUpdates` polling (`next_offset` persisted in `system_events`; optional `include_commands: true` for `/tailor` commands).
+- `POST /telegram/tailor` — On-demand public HTTPS URL (SSRF-guarded) or pasted JD scoring and package preparation (`TR-022`).
+- `GET /feedback/summary` — Exact descriptive SQL feedback aggregates keeping evidence types strictly separate (`TR-011`).

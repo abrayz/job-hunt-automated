@@ -18,7 +18,7 @@ def test_migrations_apply_idempotently() -> None:
         runner = MigrationRunner(db)
         first = runner.apply_pending()
         second = runner.apply_pending()
-        assert first == ["0001", "0002"]
+        assert first == ["0001", "0002", "0003"]
         assert second == []
 
         conn = db.connect()

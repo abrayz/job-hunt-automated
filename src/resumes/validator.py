@@ -1200,7 +1200,7 @@ def validate_resume_with_ai(
         redacted_resume_markdown=safe_md,
     )
 
-    context = {"prompt_version": prompt_version}
+    context = {"prompt_version": prompt_version, "candidate_id": candidate.id}
     if job_id:
         context["job_id"] = job_id
 

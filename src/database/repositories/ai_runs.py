@@ -7,6 +7,7 @@ import math
 import sqlite3
 import statistics
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,7 +28,7 @@ class AIRunRepository:
                 """
                 INSERT INTO ai_model_runs (
                     id, task_name, provider_id, model_id,
-                    job_id, application_id, application_package_id,
+                    job_id, candidate_id, application_id, application_package_id,
                     prompt_version, routing_version,
                     started_at_utc, completed_at_utc, latency_ms,
                     input_tokens, output_tokens, total_tokens,
@@ -37,7 +38,7 @@ class AIRunRepository:
                     request_correlation_id, created_at_utc
                 ) VALUES (
                     ?, ?, ?, ?,
-                    ?, ?, ?,
+                    ?, ?, ?, ?,
                     ?, ?,
                     ?, ?, ?,
                     ?, ?, ?,
@@ -53,6 +54,7 @@ class AIRunRepository:
                     record.provider_id,
                     record.model_id,
                     record.job_id,
+                    record.candidate_id,
                     record.application_id,
                     record.application_package_id,
                     record.prompt_version,
@@ -79,6 +81,40 @@ class AIRunRepository:
                 ),
             )
         return record.id
+
+    def backfill_package_provenance(
+        self,
+        run_ids: Sequence[str],
+        *,
+        application_package_id: str,
+        candidate_id: str | None = None,
+    ) -> int:
+        """Link previously recorded ai_model_runs rows to their saved application package."""
+        cleaned = [str(rid).strip() for rid in run_ids if rid and str(rid).strip()]
+        if not cleaned:
+            return 0
+        placeholders = ", ".join("?" for _ in cleaned)
+        with self.db_manager.transaction() as conn:
+            if candidate_id is not None and candidate_id.strip():
+                cursor = conn.execute(
+                    f"""
+                    UPDATE ai_model_runs
+                    SET application_package_id = ?,
+                        candidate_id = COALESCE(candidate_id, ?)
+                    WHERE id IN ({placeholders});
+                    """,
+                    (application_package_id, candidate_id.strip(), *cleaned),
+                )
+            else:
+                cursor = conn.execute(
+                    f"""
+                    UPDATE ai_model_runs
+                    SET application_package_id = ?
+                    WHERE id IN ({placeholders});
+                    """,
+                    (application_package_id, *cleaned),
+                )
+            return int(cursor.rowcount)
 
     def get_runs_by_correlation(self, correlation_id: str) -> list[dict[str, Any]]:
         conn = self.db_manager.connect()

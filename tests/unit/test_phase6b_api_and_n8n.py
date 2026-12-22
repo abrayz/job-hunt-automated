@@ -390,7 +390,10 @@ def test_n8n_workflow_exports_are_valid_sanitised_and_execute_command_free() -> 
     assert "If Human Rejected" in wf04_nodes
     auth_exprs = json.dumps(wf04_nodes["If Authorized Callback"]["parameters"]["conditions"])
     assert "TELEGRAM_CHAT_ID" in auth_exprs
-    assert "approve_primary|approve_alternative|reject" in auth_exprs
+    assert (
+        "approve_primary|approve_alternative|preview_primary|preview_alternative|reject"
+        in auth_exprs
+    )
     assert "mark_submitted" in auth_exprs
 
     wf01 = json.loads((workflows_dir / "01_scheduled_discovery_and_matching.json").read_text())

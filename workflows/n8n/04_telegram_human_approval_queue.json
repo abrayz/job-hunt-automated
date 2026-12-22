@@ -45,10 +45,28 @@
     {
       "parameters": {
         "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "=Approval Review [{{$json.package_id}}]\nCompany: {{$json.company_name}}\nRole: {{$json.job_title}}\nScore: {{$json.overall_score ?? 'n/a'}}\nValidation Passed: {{$json.factual_validation_passed}}\nPrimary Focus: {{$json.primary_positioning_focus}}\nAlternative Focus: {{$json.alternative_positioning_focus}}\nApply Link: {{$json.primary_url}}",
+        "text": "=Approval Review [{{$json.package_id}}]\nCompany: {{$json.company_name}}\nRole: {{$json.job_title}}\nScore: {{$json.overall_score ?? 'n/a'}}\nValidation Passed: {{$json.factual_validation_passed}}\nPrimary Focus: {{$json.primary_positioning_focus}}\nAlternative Focus: {{$json.alternative_positioning_focus}}\nApply Link: {{$json.primary_url}}\nReview UI: http://127.0.0.1:8787/ui",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📄 Preview Primary",
+                    "additionalFields": {
+                      "callback_data": "=preview_primary:{{$json.package_id}}"
+                    }
+                  },
+                  {
+                    "text": "📄 Preview Alt",
+                    "additionalFields": {
+                      "callback_data": "=preview_alternative:{{$json.package_id}}"
+                    }
+                  }
+                ]
+              }
+            },
             {
               "row": {
                 "buttons": [
@@ -189,7 +207,7 @@
             {
               "id": "cond-valid-data-04",
               "leftValue": "={{String($json.callback_query?.data ?? '')}}",
-              "rightValue": "^(approve_primary|approve_alternative|reject):pkg_[0-9a-f]+$|^mark_submitted:app_[0-9a-f]+$",
+              "rightValue": "^(approve_primary|approve_alternative|preview_primary|preview_alternative|reject):pkg_[0-9a-f]+$|^mark_submitted:app_[0-9a-f]+$",
               "operator": {
                 "type": "string",
                 "operation": "regex"
@@ -466,6 +484,82 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-preview-pdf-04",
+              "leftValue": "={{String($json.callback_query.data)}}",
+              "rightValue": "preview_",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-preview-pdf-04",
+      "name": "If Preview PDF",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2120, 1020]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://127.0.0.1:8787/packages/{{$json.callback_query.data.split(':')[1]}}/send-telegram-pdf",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resume_choice: $json.callback_query.data.startsWith('preview_alternative:') ? 'alternative' : 'primary' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-preview-pdf-04",
+      "name": "Send Preview PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2360, 1020],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{$('Split Callbacks').item.json.callback_query.id}}",
+        "additionalFields": {
+          "text": "={{$json.error ? 'Preview failed' : 'PDF sent to chat!'}}"
+        }
+      },
+      "id": "telegram-answer-preview-04",
+      "name": "Answer Preview Callback",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2600, 1020],
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Telegram Bot Account"
+        }
+      }
+    },
+    {
+      "parameters": {
         "method": "POST",
         "url": "=http://127.0.0.1:8787/approval-queue/{{$json.callback_query.data.split(':')[1]}}/reject",
         "authentication": "genericCredentialType",
@@ -579,8 +673,17 @@
     "If Mark Submitted": {
       "main": [
         [{"node": "Mark Application Submitted", "type": "main", "index": 0}],
+        [{"node": "If Preview PDF", "type": "main", "index": 0}]
+      ]
+    },
+    "If Preview PDF": {
+      "main": [
+        [{"node": "Send Preview PDF", "type": "main", "index": 0}],
         []
       ]
+    },
+    "Send Preview PDF": {
+      "main": [[{"node": "Answer Preview Callback", "type": "main", "index": 0}]]
     },
     "Mark Application Submitted": {
       "main": [[{"node": "Answer Submit Callback", "type": "main", "index": 0}]]

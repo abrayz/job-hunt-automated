@@ -583,16 +583,38 @@ def _check_grounded_metrics(
     return issues, _dedup_preserve(unsupported_numbers)
 
 
-def _has_adjacent_exposure_qualifier(text: str, match_end: int) -> bool:
-    trailing = text[match_end : match_end + 40]
-    return bool(
-        re.match(
-            r"^\s*\([^)]*(?:limited(?:\s+exposure)?|learning|familiarity|"
-            r"exposure|sandbox|basic|self-?study)[^)]*\)",
-            trailing,
-            re.IGNORECASE,
-        )
-    )
+_PRECEDING_EXPOSURE_PHRASE_RE = re.compile(
+    r"\b(?:limited(?:\s+exposure)?|additional\s+exposure|ongoing\s+learning|"
+    r"currently\s+learning|learning|familiarity|exposure|"
+    r"foundational(?:\s+knowledge)?|basic(?:\s+knowledge)?)"
+    r"\s+(?:to|with|in|of)\s+([^.;!\n]{0,50})$",
+    re.IGNORECASE,
+)
+
+
+def _has_preceding_exposure_phrase(text: str, match_start: int) -> bool:
+    leading = text[max(0, match_start - 85) : match_start]
+    m = _PRECEDING_EXPOSURE_PHRASE_RE.search(leading)
+    if not m:
+        return False
+    between = m.group(1)
+    return not _OWNERSHIP_OR_PROD_RE.search(between)
+
+
+def _has_adjacent_exposure_qualifier(
+    text: str,
+    match_start: int,
+    match_end: int,
+) -> bool:
+    trailing = text[match_end : match_end + 45]
+    if re.match(
+        r"^\s*\([^)]*(?:limited(?:\s+exposure)?|learning|familiarity|"
+        r"exposure|sandbox|basic|self-?study)[^)]*\)",
+        trailing,
+        re.IGNORECASE,
+    ):
+        return True
+    return _has_preceding_exposure_phrase(text, match_start)
 
 
 def _ci_wrap(expr: str, case_sensitive: bool) -> str:
@@ -740,7 +762,8 @@ def _check_proficiency_inflation(
                         )
                         continue
                     if not in_exposure_context and not all(
-                        _has_adjacent_exposure_qualifier(line_no_md, m.end()) for m in line_matches
+                        _has_adjacent_exposure_qualifier(line_no_md, m.start(), m.end())
+                        for m in line_matches
                     ):
                         inflated.append(canon)
                         issues.append(
@@ -771,7 +794,12 @@ def _check_proficiency_inflation(
                             break
 
                     has_adj_qualifier = all(
-                        _has_adjacent_exposure_qualifier(clause, m.end()) for m in clause_matches
+                        _has_adjacent_exposure_qualifier(clause, m.start(), m.end())
+                        for m in clause_matches
+                    )
+                    all_preceding_qualified = all(
+                        _has_preceding_exposure_phrase(clause, m.start())
+                        for m in clause_matches
                     )
                     has_clause_qualifier = bool(_NON_PRODUCTION_QUALIFIER_RE.search(clause))
                     clause_for_ownership = _SDLC_ENV_LIST_RE.sub(" ", clause)
@@ -782,23 +810,25 @@ def _check_proficiency_inflation(
                     )
 
                     # Catch "Architected production AWS EKS and ArgoCD (exposure) pipelines"
-                    # where "and <skill>" conjoins it to a production/ownership noun phrase.
+                    # where "and <skill>" conjoins it to a production/ownership noun phrase,
+                    # unless explicitly scoped by a preceding exposure/learning phrase.
                     conjoined_to_prod = False
-                    for pat in pats:
-                        case_sensitive = (pat.flags & re.IGNORECASE) == 0
-                        flags = 0 if case_sensitive else re.IGNORECASE
-                        conj_lead = _ci_wrap(
-                            r"\b(?:production|prod|architected|led|owned|delivered|managed)\b",
-                            case_sensitive,
-                        )
-                        conj_and = _ci_wrap(r"\b(?:and|&)\s+", case_sensitive)
-                        conj_re = re.compile(
-                            f"{conj_lead}[^.;\\n]{{0,50}}{conj_and}{pat.pattern}",
-                            flags,
-                        )
-                        if conj_re.search(clause):
-                            conjoined_to_prod = True
-                            break
+                    if not all_preceding_qualified:
+                        for pat in pats:
+                            case_sensitive = (pat.flags & re.IGNORECASE) == 0
+                            flags = 0 if case_sensitive else re.IGNORECASE
+                            conj_lead = _ci_wrap(
+                                r"\b(?:production|prod|architected|led|owned|delivered|managed)\b",
+                                case_sensitive,
+                            )
+                            conj_and = _ci_wrap(r"\b(?:and|&)\s+", case_sensitive)
+                            conj_re = re.compile(
+                                f"{conj_lead}[^.;\\n]{{0,50}}{conj_and}{pat.pattern}",
+                                flags,
+                            )
+                            if conj_re.search(clause):
+                                conjoined_to_prod = True
+                                break
 
                     wider_inflated = (
                         has_ownership_or_prod

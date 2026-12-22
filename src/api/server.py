@@ -37,6 +37,7 @@ from api.auth import (
     validate_loopback_host,
     verify_bearer_token,
 )
+from api.ui import render_dashboard_html
 from applications.approval import ApprovalQueueService
 from applications.feedback import compute_feedback_aggregates
 from applications.package_builder import ApplicationPackageBuilder, resolve_safe_package_dir
@@ -138,6 +139,19 @@ class TelegramTailorRequest(BaseModel):
     output_dir: str = "data/packages"
 
 
+class PrepareOnePackageRequest(BaseModel):
+    job_id: str
+    candidate_id: str = "default_candidate"
+    use_ai: bool = True
+    with_cover_letter: bool = True
+    dry_run: bool = False
+    output_dir: str = "data/packages"
+
+
+class SendBaseResumeRequest(BaseModel):
+    candidate_id: str = "default_candidate"
+
+
 _TITLE_TAG_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
@@ -227,6 +241,23 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _send_bytes(
+        self,
+        status: int,
+        content_type: str,
+        data: bytes,
+        *,
+        content_disposition: str | None = None,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if content_disposition:
+            self.send_header("Content-Disposition", content_disposition)
+        self.end_headers()
+        self.wfile.write(data)
+
     def _read_json_body(self) -> dict[str, Any]:
         if self.headers.get("Transfer-Encoding"):
             raise _InvalidJSONError("Transfer-Encoding is not supported; send Content-Length.")
@@ -282,10 +313,50 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if method == "GET" and path == "/ui":
+            html_bytes = render_dashboard_html().encode("utf-8")
+            self._send_bytes(
+                HTTPStatus.OK,
+                "text/html; charset=utf-8",
+                html_bytes,
+            )
+            return
+
         if not self._authenticate():
             return
 
         try:
+            if method == "GET" and path == "/resumes/base-pdf":
+                candidate_id = (
+                    _first_query(query, "candidate_id", "default_candidate") or "default_candidate"
+                )
+                pdf_bytes, filename = state.get_base_resume_pdf_bytes(candidate_id)
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    "application/pdf",
+                    pdf_bytes,
+                    content_disposition=f'inline; filename="{filename}"',
+                )
+                return
+
+            if method == "GET" and path.startswith("/packages/") and "/pdf/" in path:
+                rest = path[len("/packages/") :]
+                parts = [unquote(p) for p in rest.split("/") if p]
+                if len(parts) == 3 and parts[1] == "pdf" and parts[2] in {"primary", "alternative"}:
+                    output_dir = _first_query(query, "output_dir", "data/packages") or (
+                        "data/packages"
+                    )
+                    pdf_bytes, filename = state.get_package_pdf_bytes(
+                        parts[0], parts[2], output_dir=output_dir
+                    )
+                    self._send_bytes(
+                        HTTPStatus.OK,
+                        "application/pdf",
+                        pdf_bytes,
+                        content_disposition=f'inline; filename="{filename}"',
+                    )
+                    return
+
             body = self._read_json_body() if method == "POST" else {}
             status, data = state.dispatch(method, path, query, body)
             self._send_json(status, data)
@@ -595,7 +666,11 @@ class LocalAPIServer:
                     msg = upd.get("message")
                     if isinstance(msg, dict):
                         txt = str(msg.get("text") or "").strip()
-                        if txt.lower().startswith("/tailor "):
+                        low = txt.lower()
+                        if (
+                            low.startswith("/tailor ")
+                            or low in {"/resume", "/primary", "/myresume"}
+                        ):
                             commands.append({"update_id": uid, "message": msg, "text": txt})
 
             if max_update_id is not None:
@@ -697,6 +772,96 @@ class LocalAPIServer:
                 "filename": pdf_path.name,
             },
         )
+
+    def get_base_resume_pdf_bytes(self, candidate_id: str) -> tuple[bytes, str]:
+        """Safely read the candidate's latest base primary resume PDF from data/."""
+        with self._lock:
+            pkg_repo = ResumePackageRepository(self.db_manager)
+            row = pkg_repo.get_latest_resume(candidate_id)
+        if row is None or not row.get("file_path"):
+            raise KeyError(f"Base resume PDF not found for candidate '{candidate_id}'")
+        candidate_path = Path(str(row["file_path"])).resolve()
+        allowed_roots = [Path("data").resolve(), Path.cwd().resolve() / "data"]
+        if not any(candidate_path.is_relative_to(root) for root in allowed_roots):
+            raise ValueError("Blocked base resume path outside data/ directory.")
+        if not candidate_path.exists() or candidate_path.suffix.lower() != ".pdf":
+            raise KeyError(f"Base resume PDF file missing for candidate '{candidate_id}'")
+        return (candidate_path.read_bytes(), candidate_path.name)
+
+    def get_package_pdf_bytes(
+        self,
+        package_id: str,
+        resume_choice: str,
+        *,
+        output_dir: str = "data/packages",
+    ) -> tuple[bytes, str]:
+        """Return (compiling if needed) the tailored primary or alternative PDF bytes."""
+        choice = resume_choice.strip().lower()
+        if choice not in {"primary", "alternative"}:
+            raise ValueError("resume_choice must be 'primary' or 'alternative'.")
+        with self._lock:
+            pkg_repo = ResumePackageRepository(self.db_manager)
+            pkg = pkg_repo.get_application_package(package_id)
+            if pkg is None:
+                raise KeyError(package_id)
+            version_id = (
+                pkg.get("alternative_resume_version_id")
+                if choice == "alternative"
+                else pkg.get("primary_resume_version_id")
+            )
+            if not version_id:
+                raise KeyError(f"{package_id}:{choice}")
+            rver = pkg_repo.get_resume_version(str(version_id))
+            if rver is None:
+                raise KeyError(str(version_id))
+            target_dir = resolve_safe_package_dir(output_dir, str(pkg["job_id"]))
+            pdf_path = (target_dir / f"resume_{choice}.pdf").resolve()
+            if not pdf_path.is_relative_to(target_dir):
+                raise ValueError("Unsafe PDF artifact path.")
+            if not pdf_path.exists():
+                contact_line = load_local_contact_header(self.candidate_profile_path)
+                compile_markdown_to_ats_pdf(
+                    str(rver["content_markdown"]),
+                    pdf_path,
+                    contact_line=contact_line,
+                )
+            return (pdf_path.read_bytes(), f"{package_id}_{choice}.pdf")
+
+    def _send_base_resume_telegram(self, candidate_id: str) -> tuple[int, dict[str, Any]]:
+        token = self.telegram_bot_token
+        chat_id = self.telegram_chat_id
+        if not token or not chat_id:
+            return (
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be configured in .env"},
+            )
+        pdf_bytes, filename = self.get_base_resume_pdf_bytes(candidate_id)
+        url = f"https://api.telegram.org/bot{token}/sendDocument"
+        try:
+            with httpx.Client(
+                timeout=20.0, transport=self.telegram_http_transport
+            ) as client:
+                resp = client.post(
+                    url,
+                    data={
+                        "chat_id": chat_id,
+                        "caption": f"Your Base Primary Resume ({filename})",
+                    },
+                    files={"document": (filename, pdf_bytes, "application/pdf")},
+                )
+        except httpx.HTTPError as exc:
+            safe_msg = str(exc).replace(token, "[REDACTED_TELEGRAM_TOKEN]")
+            return (
+                HTTPStatus.BAD_GATEWAY,
+                {"error": f"Telegram sendDocument failed: {safe_msg}"},
+            )
+        if resp.status_code != 200:
+            safe_body = resp.text.replace(token, "[REDACTED_TELEGRAM_TOKEN]")
+            return (
+                HTTPStatus.BAD_GATEWAY,
+                {"error": f"Telegram sendDocument HTTP {resp.status_code}: {safe_body[:300]}"},
+            )
+        return (HTTPStatus.OK, {"sent": True, "filename": filename})
 
     def dispatch(
         self,
@@ -1170,6 +1335,140 @@ class LocalAPIServer:
                     "primary_url": job.source_url,
                 },
             )
+
+        if method == "GET" and path == "/recommendations":
+            candidate_id = (
+                _first_query(query, "candidate_id", "default_candidate") or "default_candidate"
+            )
+            only_raw = (_first_query(query, "only_should_apply", "true") or "true").lower()
+            only_should_apply = only_raw in {"1", "true", "yes"}
+            limit = _int_query(query, "limit", 50, maximum=200)
+            ranked = eval_repo.list_ranked_evaluations(
+                candidate_id,
+                only_should_apply=only_should_apply,
+                limit=limit,
+            )
+            conn = self.db_manager.connect()
+            pkg_rows = conn.execute(
+                """
+                SELECT id, job_id, approval_status, factual_validation_passed,
+                       recommended_positioning
+                FROM application_packages
+                WHERE candidate_id = ?
+                ORDER BY created_at_utc DESC, rowid DESC;
+                """,
+                (candidate_id,),
+            ).fetchall()
+            latest_pkg_by_job: dict[str, dict[str, Any]] = {}
+            for pr in pkg_rows:
+                jid = str(pr["job_id"])
+                if jid not in latest_pkg_by_job:
+                    latest_pkg_by_job[jid] = dict(pr)
+
+            items: list[dict[str, Any]] = []
+            for r in ranked:
+                jid = str(r["job_id"])
+                ev_id = str(r["id"])
+                jrow = conn.execute(
+                    "SELECT company_name, title, location, work_mode, primary_url "
+                    "FROM jobs WHERE id = ?;",
+                    (jid,),
+                ).fetchone()
+                sm_rows = conn.execute(
+                    "SELECT skill_name, match_status FROM job_skill_matches "
+                    "WHERE evaluation_id = ?;",
+                    (ev_id,),
+                ).fetchall()
+                matched = [
+                    str(s["skill_name"])
+                    for s in sm_rows
+                    if str(s["match_status"]) in {"matched_production", "matched_practical"}
+                ]
+                missing = [
+                    str(s["skill_name"])
+                    for s in sm_rows
+                    if str(s["match_status"]) == "missing"
+                ]
+                pkg = latest_pkg_by_job.get(jid)
+                items.append(
+                    {
+                        "job_id": jid,
+                        "company_name": jrow["company_name"] if jrow else None,
+                        "title": jrow["title"] if jrow else None,
+                        "location": jrow["location"] if jrow else None,
+                        "work_mode": jrow["work_mode"] if jrow else None,
+                        "primary_url": jrow["primary_url"] if jrow else None,
+                        "overall_score": float(r["overall_score"]),
+                        "should_apply": bool(r["should_apply"]),
+                        "matched_skills": matched,
+                        "missing_skills": missing,
+                        "package_id": pkg["id"] if pkg else None,
+                        "approval_status": pkg["approval_status"] if pkg else None,
+                        "factual_validation_passed": (
+                            bool(pkg["factual_validation_passed"]) if pkg else None
+                        ),
+                        "recommended_positioning": (
+                            pkg["recommended_positioning"] if pkg else None
+                        ),
+                    }
+                )
+            return (
+                HTTPStatus.OK,
+                {"candidate_id": candidate_id, "count": len(items), "items": items},
+            )
+
+        if method == "POST" and path == "/packages/prepare-one":
+            req = PrepareOnePackageRequest.model_validate(body)
+            profile = cand_repo.get_profile(req.candidate_id)
+            if profile is None:
+                raise KeyError(f"Candidate profile '{req.candidate_id}' not found")
+            jrow = self.db_manager.connect().execute(
+                "SELECT * FROM jobs WHERE id = ?;", (req.job_id,)
+            ).fetchone()
+            if jrow is None:
+                raise KeyError(req.job_id)
+            sources = job_repo.get_job_sources(req.job_id)
+            job = row_to_normalized_job(dict(jrow), sources)
+            scoring_config = load_scoring_config(self.scoring_config_path)
+            taxonomy = SkillTaxonomy.from_scoring_config(scoring_config)
+            tailor = self._build_tailor(
+                scoring_config,
+                taxonomy,
+                None if req.dry_run else ai_repo,
+                req.use_ai,
+            )
+            builder = ApplicationPackageBuilder(
+                cand_repo, job_repo, pkg_repo, tailor, evaluation_repo=eval_repo
+            )
+            contact_line = load_local_contact_header(self.candidate_profile_path)
+            export_dir = None if req.dry_run or not req.output_dir else req.output_dir
+            pkg_res = builder.prepare_package(
+                job,
+                profile,
+                with_cover_letter=req.with_cover_letter,
+                use_ai=req.use_ai,
+                dry_run=req.dry_run,
+                output_dir=export_dir,
+                contact_line=contact_line,
+            )
+            return (
+                HTTPStatus.OK,
+                {
+                    "package_id": pkg_res.package_id or "dry_run",
+                    "job_id": job.id,
+                    "company_name": job.company_name,
+                    "job_title": job.title,
+                    "factual_validation_passed": pkg_res.package.factual_validation_passed,
+                    "approval_status": pkg_res.package.approval_status.value,
+                    "primary_positioning_focus": pkg_res.primary_draft.positioning_focus,
+                    "alternative_positioning_focus": pkg_res.alternative_draft.positioning_focus,
+                    "exported_count": len(pkg_res.exported_files),
+                },
+            )
+
+        if method == "POST" and path == "/telegram/send-base-resume":
+            req = SendBaseResumeRequest.model_validate(body)
+            return self._send_base_resume_telegram(req.candidate_id)
 
         if method == "GET" and path == "/feedback/summary":
             candidate_id = (

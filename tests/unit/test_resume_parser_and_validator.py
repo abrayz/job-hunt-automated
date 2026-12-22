@@ -681,3 +681,51 @@ def test_qa_regressions_inflation_bypasses_and_unverified_skill_scans() -> None:
     )
     assert res_rewritten.passed is False
     assert "Terraform" in res_rewritten.inflated_skills
+
+
+def test_validator_clause_level_preceding_exposure_phrase_passes() -> None:
+    candidate = CandidateProfile(
+        id="cand_clause_test",
+        full_name="Aarav Synthetic",
+        current_designation="DevOps Engineer",
+        total_experience_years=4.0,
+        skills=[
+            CandidateSkill(name="Python", proficiency=SkillProficiency.PRODUCTION),
+            CandidateSkill(name="CI/CD", proficiency=SkillProficiency.PRODUCTION),
+            CandidateSkill(name="Git", proficiency=SkillProficiency.PRACTICAL),
+            CandidateSkill(name="MySQL", proficiency=SkillProficiency.PRACTICAL),
+            CandidateSkill(name="Terraform", proficiency=SkillProficiency.LIMITED_EXPOSURE),
+            CandidateSkill(name="AWS", proficiency=SkillProficiency.LIMITED_EXPOSURE),
+            CandidateSkill(name="Azure", proficiency=SkillProficiency.LIMITED_EXPOSURE),
+        ],
+    )
+    facts = parse_candidate_facts(candidate)
+    cited_ids = [f.id for f in facts]
+
+    honest_cl = validate_cover_letter_claims(
+        "Alongside production Python and CI/CD experience, I have practical experience "
+        "with Git and MySQL, as well as limited exposure to Terraform for infrastructure "
+        "provisioning.",
+        cited_ids,
+        facts,
+        candidate,
+    )
+    assert honest_cl.passed is True, f"Unexpected issues: {honest_cl.issues}"
+
+    multi_skill_cl = validate_cover_letter_claims(
+        "Proven track record of automating production CI/CD pipelines using Python, "
+        "with additional exposure to Terraform, AWS, and Azure.",
+        cited_ids,
+        facts,
+        candidate,
+    )
+    assert multi_skill_cl.passed is True, f"Unexpected issues: {multi_skill_cl.issues}"
+
+    inflated_cl = validate_cover_letter_claims(
+        "I bring production Terraform experience to your platform team.",
+        cited_ids,
+        facts,
+        candidate,
+    )
+    assert inflated_cl.passed is False
+    assert "Terraform" in inflated_cl.inflated_skills

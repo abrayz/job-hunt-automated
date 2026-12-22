@@ -126,7 +126,7 @@
     {
       "parameters": {
         "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "=Job Hunt Digest\nEvaluated: {{$('Run Python Matching').item.json.evaluated}} | Recommended: {{$('Run Python Matching').item.json.recommended_apply}} | Blocked: {{$('Run Python Matching').item.json.hard_blocked}}\nPrepared Packages: {{$json.prepared ?? 0}}\n\nTop Matches:\n{{ ($('Run Python Matching').item.json.top_matches || []).slice(0, 5).map((j, i) => `${i + 1}. ${j.company_name || 'Unknown'} — ${j.title || 'Role'} (${j.overall_score}/100)\\n   ID: ${j.job_id}\\n   Apply: ${j.primary_url || 'n/a'}`).join('\\n\\n') || 'None' }}",
+        "text": "=Job Hunt Digest\nEvaluated: {{$('Run Python Matching').item.json.evaluated}} | Recommended: {{$('Run Python Matching').item.json.recommended_apply}} | Blocked: {{$('Run Python Matching').item.json.hard_blocked}}\nPrepared Packages: {{$json.prepared ?? 0}}\n\nTop Matches:\n{{ ($('Run Python Matching').item.json.top_matches || []).slice(0, 5).map((j, i) => `${i + 1}. ${j.company_name || 'Unknown'} — ${j.title || 'Role'} (${j.overall_score}/100)\\n   ID: ${j.job_id}\\n   Apply: ${j.primary_url || 'n/a'}`).join('\\n\\n') || 'None' }}\n\nReview UI: http://127.0.0.1:8787/ui",
         "additionalFields": {}
       },
       "id": "telegram-digest-01",

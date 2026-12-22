@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Job Hunt Review Console</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #0b1220;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 22px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand { font-weight: 700; font-size: 16px; letter-spacing: 0.2px; }
+  .nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  button, .btn {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    padding: 7px 13px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  button:hover, .btn:hover { border-color: var(--accent); }
+  button.active { background: #0c4a6e; border-color: var(--accent); color: #fff; }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  button.green { background: #15803d; border-color: #22c55e; color: #fff; }
+  button.red { background: #991b1b; border-color: #ef4444; color: #fff; }
+  button.purple { background: #5b21b6; border-color: #a78bfa; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  main { max-width: 1480px; margin: 0 auto; padding: 18px 22px 48px; }
+  .auth-box {
+    max-width: 460px;
+    margin: 80px auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 26px;
+  }
+  .auth-box input, .toolbar input, .toolbar select {
+    width: 100%;
+    padding: 9px 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .toolbar input { max-width: 340px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .score {
+    font-weight: 700;
+    font-size: 14px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #0c4a6e;
+    color: #7dd3fc;
+    white-space: nowrap;
+  }
+  .score.good { background: #14532d; color: #86efac; }
+  .score.bad { background: #450a0a; color: #fca5a5; }
+  .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    display: inline-block;
+  }
+  .badge.ok { border-color: var(--green); color: #86efac; }
+  .badge.warn { border-color: var(--amber); color: #fcd34d; }
+  .badge.err { border-color: var(--red); color: #fca5a5; }
+  .pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .pill { font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--panel-2); }
+  .pill.match { color: #86efac; border: 1px solid #166534; }
+  .pill.miss { color: #fca5a5; border: 1px solid #7f1d1d; }
+  .pkg-layout { display: grid; grid-template-columns: 310px 1fr; gap: 16px; min-height: 72vh; }
+  @media (max-width: 1024px) { .pkg-layout { grid-template-columns: 1fr; } }
+  .sidebar {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 82vh;
+    overflow-y: auto;
+  }
+  .pkg-item {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    border-radius: 8px;
+    padding: 10px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .pkg-item.selected { border-color: var(--accent); background: #0c4a6e33; }
+  .pdf-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  @media (max-width: 1100px) { .pdf-split { grid-template-columns: 1fr; } }
+  .pdf-pane {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .pdf-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  iframe.pdf-frame { width: 100%; height: 600px; border: 0; background: #fff; }
+  pre.box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    white-space: pre-wrap;
+    font-size: 12.5px;
+    color: #e2e8f0;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: min(980px, 96vw);
+    height: min(88vh, 880px);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-head {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .stat .value { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #0f172a;
+    border: 1px solid var(--accent);
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    display: none;
+    z-index: 60;
+    font-size: 13px;
+  }
+  .toast.show { display: block; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Job Hunt Review Console</div>
+  <div class="nav-tabs" id="navTabs" style="display:none">
+    <button data-tab="recs" class="active">Job Recommendations</button>
+    <button data-tab="pkgs">Package Review (Primary vs Alt)</button>
+    <button data-tab="feedback">Feedback Summary</button>
+  </div>
+  <div style="display:none;gap:8px;align-items:center" id="headerActions">
+    <button class="primary" id="btnBaseResume">View My Primary Resume</button>
+    <button id="btnSendBaseTg">Send Base to Telegram</button>
+    <button id="btnLogout">Sign Out</button>
+  </div>
+</header>
+
+<main>
+  <div class="auth-box" id="authBox">
+    <h2 style="margin-top:0">Local Loopback Sign-In</h2>
+    <p class="muted">Paste your <code>LOCAL_API_TOKEN</code> from <code>.env</code>. It is stored only in this browser's localStorage for <code>127.0.0.1:8787</code>.</p>
+    <input id="tokenInput" type="password" placeholder="LOCAL_API_TOKEN" />
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <button class="primary" id="btnSaveToken">Unlock Console</button>
+    </div>
+    <p id="authErr" class="muted" style="color:#fca5a5;margin-top:10px"></p>
+  </div>
+
+  <div id="appRoot" style="display:none">
+    <section id="tab-recs">
+      <div class="toolbar">
+        <input id="recSearch" placeholder="Search company, title, or skill..." />
+        <label class="muted" style="display:flex;gap:6px;align-items:center">
+          <input id="recOnlyApply" type="checkbox" checked style="width:auto" />
+          Recommended only
+        </label>
+        <button id="btnRefreshRecs">Refresh</button>
+      </div>
+      <div class="grid" id="recsGrid"></div>
+    </section>
+
+    <section id="tab-pkgs" style="display:none">
+      <div class="pkg-layout">
+        <div class="sidebar" id="pkgSidebar"></div>
+        <div class="card" id="pkgDetail">
+          <p class="muted">Select a package from the sidebar to review Primary vs Alternative resumes side by side.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-feedback" style="display:none">
+      <div class="stats-grid" id="fbStats"></div>
+      <h3 style="margin-top:20px">Evidence Breakdown (Strictly Separated)</h3>
+      <pre class="box" id="fbJson"></pre>
+    </section>
+  </div>
+</main>
+
+<div class="modal-backdrop" id="baseModal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>My Base Primary Resume (On-Demand)</strong>
+      <div style="display:flex;gap:8px">
+        <a class="btn" id="baseDownload" download="primary_resume.pdf">Download PDF</a>
+        <button id="btnCloseBase">Close</button>
+      </div>
+    </div>
+    <iframe class="pdf-frame" id="baseFrame" style="flex:1;height:auto"></iframe>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  token: localStorage.getItem("jh_api_token") || "",
+  recs: [],
+  pkgs: [],
+  selectedPkgId: null,
+  blobUrls: [],
+};
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function clearBlobs() {
+  for (const u of state.blobUrls) URL.revokeObjectURL(u);
+  state.blobUrls = [];
+}
+
+async function apiFetch(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {}, {
+    "Authorization": "Bearer " + state.token,
+  });
+  if (opts.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  const resp = await fetch(path, Object.assign({}, opts, { headers }));
+  if (resp.status === 401) {
+    showAuth("Invalid token (HTTP 401). Please re-enter LOCAL_API_TOKEN.");
+    throw new Error("Unauthorized");
+  }
+  return resp;
+}
+
+function showAuth(errMsg = "") {
+  document.getElementById("authBox").style.display = "block";
+  document.getElementById("appRoot").style.display = "none";
+  document.getElementById("navTabs").style.display = "none";
+  document.getElementById("headerActions").style.display = "none";
+  document.getElementById("authErr").textContent = errMsg;
+}
+
+function showApp() {
+  document.getElementById("authBox").style.display = "none";
+  document.getElementById("appRoot").style.display = "block";
+  document.getElementById("navTabs").style.display = "flex";
+  document.getElementById("headerActions").style.display = "flex";
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+
+async function loadRecommendations() {
+  const only = document.getElementById("recOnlyApply").checked;
+  const resp = await apiFetch(`/recommendations?candidate_id=default_candidate&only_should_apply=${only}&limit=100`);
+  const data = await resp.json();
+  state.recs = data.items || [];
+  renderRecommendations();
+}
+
+function renderRecommendations() {
+  const q = document.getElementById("recSearch").value.trim().toLowerCase();
+  const grid = document.getElementById("recsGrid");
+  const filtered = state.recs.filter(r => {
+    if (!q) return true;
+    const blob = [r.company_name, r.title, r.location, ...(r.matched_skills||[]), ...(r.missing_skills||[])].join(" ").toLowerCase();
+    return blob.includes(q);
+  });
+  if (!filtered.length) {
+    grid.innerHTML = `<p class="muted">No matching job recommendations found.</p>`;
+    return;
+  }
+  grid.innerHTML = filtered.map(r => {
+    const scCls = r.overall_score >= 80 ? "good" : (r.should_apply ? "" : "bad");
+    const matched = (r.matched_skills || []).slice(0, 6).map(s => `<span class="pill match">${esc(s)}</span>`).join("");
+    const missing = (r.missing_skills || []).slice(0, 5).map(s => `<span class="pill miss">${esc(s)}</span>`).join("");
+    const pkgBadge = r.package_id
+      ? `<span class="badge ${r.factual_validation_passed ? 'ok' : 'warn'}">${esc(r.approval_status)} · ${r.factual_validation_passed ? 'PASS' : 'REVIEW'}</span>`
+      : `<span class="badge">No package yet</span>`;
+    const pkgBtn = r.package_id
+      ? `<button class="purple" onclick="openPackageTab('${esc(r.package_id)}')">Review Primary & Alt</button>`
+      : `<button class="primary" onclick="prepareOne('${esc(r.job_id)}', this)">Prepare Package</button>`;
+    return `
+      <div class="card">
+        <div class="card-top">
+          <div>
+            <div style="font-weight:700;font-size:15px">${esc(r.company_name)}</div>
+            <div style="font-size:13.5px;color:#cbd5e1">${esc(r.title)}</div>
+            <div class="muted">${esc(r.location || "India / Remote")} · ${esc(r.work_mode || "")}</div>
+          </div>
+          <span class="score ${scCls}">${Number(r.overall_score).toFixed(1)}</span>
+        </div>
+        <div class="pills">${matched}${missing}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto">
+          ${pkgBadge}
+          <div style="display:flex;gap:6px">
+            <a class="btn" href="${esc(r.primary_url)}" target="_blank" rel="noopener">Apply ↗</a>
+            ${pkgBtn}
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+async function prepareOne(jobId, btn) {
+  btn.disabled = true;
+  btn.textContent = "Preparing...";
+  try {
+    const resp = await apiFetch("/packages/prepare-one", {
+      method: "POST",
+      body: JSON.stringify({ job_id: jobId, candidate_id: "default_candidate", use_ai: true }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "Failed");
+    toast(`Prepared ${data.package_id}`);
+    await loadRecommendations();
+    await loadPackages();
+    openPackageTab(data.package_id);
+  } catch (e) {
+    toast("Error: " + e.message);
+    btn.disabled = false;
+    btn.textContent = "Prepare Package";
+  }
+}
+
+async function loadPackages() {
+  const resp = await apiFetch("/approval-queue?candidate_id=default_candidate&status=all&limit=50");
+  const data = await resp.json();
+  state.pkgs = data.items || [];
+  renderPkgSidebar();
+}
+
+function renderPkgSidebar() {
+  const sb = document.getElementById("pkgSidebar");
+  if (!state.pkgs.length) {
+    sb.innerHTML = `<p class="muted" style="padding:8px">No packages prepared yet.</p>`;
+    return;
+  }
+  sb.innerHTML = state.pkgs.map(p => {
+    const sel = p.package_id === state.selectedPkgId ? "selected" : "";
+    const vCls = p.factual_validation_passed ? "ok" : "warn";
+    return `
+      <div class="pkg-item ${sel}" onclick="selectPackage('${esc(p.package_id)}')">
+        <div style="font-weight:600;font-size:13.5px">${esc(p.company_name)}</div>
+        <div class="muted">${esc(p.job_title)}</div>
+        <div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap">
+          <span class="badge ${vCls}">${p.factual_validation_passed ? 'PASS' : 'REVIEW'}</span>
+          <span class="badge">${esc(p.approval_status)}</span>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+async function fetchPdfBlobUrl(path) {
+  const resp = await apiFetch(path);
+  if (!resp.ok) throw new Error(`PDF HTTP ${resp.status}`);
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  state.blobUrls.push(url);
+  return url;
+}
+
+async function selectPackage(pkgId) {
+  clearBlobs();
+  state.selectedPkgId = pkgId;
+  renderPkgSidebar();
+  const detailEl = document.getElementById("pkgDetail");
+  detailEl.innerHTML = `<p class="muted">Loading package ${esc(pkgId)} and PDF previews...</p>`;
+  try {
+    const resp = await apiFetch(`/approval-queue/${encodeURIComponent(pkgId)}`);
+    const d = await resp.json();
+    const pkg = d.package || {};
+    const job = d.job || {};
+    const primaryVer = d.primary_resume_version || null;
+    const altVer = d.alternative_resume_version || null;
+    const primaryUrl = await fetchPdfBlobUrl(`/packages/${encodeURIComponent(pkgId)}/pdf/primary`);
+    const altUrl = altVer
+      ? await fetchPdfBlobUrl(`/packages/${encodeURIComponent(pkgId)}/pdf/alternative`)
+      : null;
+
+    const appStatus = pkg.approval_status;
+    detailEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
+        <div>
+          <h2 style="margin:0">${esc(job.company_name)} — ${esc(job.title)}</h2>
+          <div class="muted" style="margin-top:4px">
+            Package: <code>${esc(pkgId)}</code> · Status: <strong>${esc(appStatus)}</strong> ·
+            Validation: <span class="badge ${pkg.factual_validation_passed ? 'ok' : 'warn'}">${pkg.factual_validation_passed ? 'PASS' : 'NEEDS REVIEW'}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn" href="${esc(job.primary_url)}" target="_blank" rel="noopener">Open Apply Link ↗</a>
+          <button class="green" onclick="approvePkg('${esc(pkgId)}','primary')">Approve (Primary)</button>
+          ${altUrl ? `<button class="purple" onclick="approvePkg('${esc(pkgId)}','alternative')">Approve (Alt)</button>` : ""}
+          <button class="red" onclick="rejectPkg('${esc(pkgId)}')">Reject</button>
+        </div>
+      </div>
+
+      <div class="pdf-split">
+        <div class="pdf-pane">
+          <div class="pdf-head">
+            <span>Primary Tailored Resume (${esc(primaryVer?.positioning_focus || "Primary")})</span>
+            <div style="display:flex;gap:6px">
+              <button onclick="sendPkgPdfTg('${esc(pkgId)}','primary')">Send to Telegram</button>
+              <a class="btn" href="${primaryUrl}" download="${esc(pkgId)}_primary.pdf">PDF</a>
+            </div>
+          </div>
+          <iframe class="pdf-frame" src="${primaryUrl}"></iframe>
+        </div>
+        ${altUrl ? `
+        <div class="pdf-pane">
+          <div class="pdf-head">
+            <span>Alternative Resume (${esc(altVer?.positioning_focus || "Alternative")})</span>
+            <div style="display:flex;gap:6px">
+              <button onclick="sendPkgPdfTg('${esc(pkgId)}','alternative')">Send to Telegram</button>
+              <a class="btn" href="${altUrl}" download="${esc(pkgId)}_alternative.pdf">PDF</a>
+            </div>
+          </div>
+          <iframe class="pdf-frame" src="${altUrl}"></iframe>
+        </div>` : `<div class="pdf-pane" style="padding:20px"><p class="muted">No alternative resume in this package.</p></div>`}
+      </div>
+
+      <details style="margin-top:14px">
+        <summary style="cursor:pointer;font-weight:600">Cover Letter & Validation Notes</summary>
+        <h4>Application & Validation Notes</h4>
+        <pre class="box">${esc(pkg.application_notes || "")}</pre>
+        <h4>Cover Letter</h4>
+        <pre class="box">${esc(pkg.cover_letter_text || "None generated.")}</pre>
+      </details>
+    `;
+  } catch (e) {
+    detailEl.innerHTML = `<p style="color:#fca5a5">Failed to load package: ${esc(e.message)}</p>`;
+  }
+}
+
+async function approvePkg(pkgId, choice) {
+  const resp = await apiFetch(`/approval-queue/${encodeURIComponent(pkgId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ approved_by: "web_ui", resume_choice: choice }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    toast("Blocked: " + (data.error || resp.status));
+    return;
+  }
+  toast(`Approved ${pkgId} (${choice}) -> app ${data.id}`);
+  await loadPackages();
+  await loadRecommendations();
+  await selectPackage(pkgId);
+}
+
+async function rejectPkg(pkgId) {
+  const reason = prompt("Rejection reason:", "Rejected via local web UI");
+  if (!reason) return;
+  const resp = await apiFetch(`/approval-queue/${encodeURIComponent(pkgId)}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ rejected_by: "web_ui", rejection_reason: reason }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) { toast("Error: " + (data.error || resp.status)); return; }
+  toast(`Rejected ${pkgId}`);
+  await loadPackages();
+  await loadRecommendations();
+}
+
+async function sendPkgPdfTg(pkgId, choice) {
+  const resp = await apiFetch(`/packages/${encodeURIComponent(pkgId)}/send-telegram-pdf`, {
+    method: "POST",
+    body: JSON.stringify({ resume_choice: choice }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) { toast("Telegram error: " + (data.error || resp.status)); return; }
+  toast(`Sent ${choice} PDF to Telegram!`);
+}
+
+async function loadFeedback() {
+  const resp = await apiFetch("/feedback/summary?candidate_id=default_candidate");
+  const d = await resp.json();
+  document.getElementById("fbStats").innerHTML = `
+    <div class="stat"><div class="label">Total Applications</div><div class="value">${d.total_applications}</div></div>
+    <div class="stat"><div class="label">Submitted / Beyond</div><div class="value">${d.submitted_or_beyond}</div></div>
+    <div class="stat"><div class="label">Interview Rate</div><div class="value">${d.interview_rate ?? "n/a"}</div></div>
+    <div class="stat"><div class="label">Offer Rate</div><div class="value">${d.offer_rate ?? "n/a"}</div></div>
+  `;
+  document.getElementById("fbJson").textContent = JSON.stringify(d, null, 2);
+}
+
+function switchTab(tab) {
+  document.querySelectorAll("#navTabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  document.getElementById("tab-recs").style.display = tab === "recs" ? "block" : "none";
+  document.getElementById("tab-pkgs").style.display = tab === "pkgs" ? "block" : "none";
+  document.getElementById("tab-feedback").style.display = tab === "feedback" ? "block" : "none";
+  if (tab === "feedback") loadFeedback();
+}
+
+function openPackageTab(pkgId) {
+  switchTab("pkgs");
+  selectPackage(pkgId);
+}
+
+document.querySelectorAll("#navTabs button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+document.getElementById("recSearch").addEventListener("input", renderRecommendations);
+document.getElementById("recOnlyApply").addEventListener("change", loadRecommendations);
+document.getElementById("btnRefreshRecs").addEventListener("click", () => { loadRecommendations(); loadPackages(); });
+
+document.getElementById("btnSaveToken").addEventListener("click", async () => {
+  state.token = document.getElementById("tokenInput").value.trim();
+  if (!state.token) return;
+  try {
+    await apiFetch("/recommendations?limit=1");
+    localStorage.setItem("jh_api_token", state.token);
+    showApp();
+    await loadRecommendations();
+    await loadPackages();
+  } catch (e) {}
+});
+
+document.getElementById("btnLogout").addEventListener("click", () => {
+  localStorage.removeItem("jh_api_token");
+  state.token = "";
+  showAuth();
+});
+
+document.getElementById("btnBaseResume").addEventListener("click", async () => {
+  try {
+    const url = await fetchPdfBlobUrl("/resumes/base-pdf?candidate_id=default_candidate");
+    document.getElementById("baseFrame").src = url;
+    document.getElementById("baseDownload").href = url;
+    document.getElementById("baseModal").classList.add("open");
+  } catch (e) {
+    toast("Base resume unavailable: " + e.message);
+  }
+});
+document.getElementById("btnCloseBase").addEventListener("click", () => {
+  document.getElementById("baseModal").classList.remove("open");
+});
+
+document.getElementById("btnSendBaseTg").addEventListener("click", async () => {
+  try {
+    const resp = await apiFetch("/telegram/send-base-resume", {
+      method: "POST",
+      body: JSON.stringify({ candidate_id: "default_candidate" }),
+    });
+    const d = await resp.json();
+    if (!resp.ok) throw new Error(d.error || resp.status);
+    toast("Sent your primary resume PDF to Telegram!");
+  } catch (e) {
+    toast("Error: " + e.message);
+  }
+});
+
+(async () => {
+  if (!state.token) { showAuth(); return; }
+  try {
+    await apiFetch("/recommendations?limit=1");
+    showApp();
+    await loadRecommendations();
+    await loadPackages();
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

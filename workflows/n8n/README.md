@@ -36,3 +36,8 @@ Sanitised n8n workflows coordinating discovery, Gmail job alerts, recruiter repl
 - `POST /telegram/poll-callbacks` — Outbound `getUpdates` polling (`next_offset` persisted in `system_events`; optional `include_commands: true` for `/tailor` commands).
 - `POST /telegram/tailor` — On-demand public HTTPS URL (SSRF-guarded) or pasted JD scoring and package preparation (`TR-022`).
 - `GET /feedback/summary` — Exact descriptive SQL feedback aggregates keeping evidence types strictly separate (`TR-011`).
+- `GET /ui` — Local dark-mode review console (`http://127.0.0.1:8787/ui`) with pinned **`View My Primary Resume`**, searchable **Job Recommendations**, side-by-side **Primary vs. Alternative** PDF previews, and 1-click Approve/Reject/Send-to-Telegram controls.
+- `GET /recommendations` — Ranked job evaluations joined with matched/missing skills and latest package status.
+- `POST /packages/prepare-one` — On-demand package preparation for a single job from the Web UI.
+- `GET /resumes/base-pdf` & `GET /packages/{package_id}/pdf/{primary|alternative}` — Bearer-authenticated inline PDF endpoints.
+- `POST /telegram/send-base-resume` — Send your base primary resume PDF (`data/*.pdf`) to Telegram on demand (also matched by `/resume` or `/primary` in `POST /telegram/poll-callbacks`).

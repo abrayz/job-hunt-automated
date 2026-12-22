@@ -510,3 +510,132 @@ def test_tr020_tr021_tr022_tr023_api_endpoints(tmp_path: Path) -> None:
             )
     finally:
         db.close()
+
+
+def test_hybrid_ui_pdf_endpoints_recommendations_and_resume_cmd(tmp_path: Path) -> None:
+    import threading
+
+    db = DatabaseManager(":memory:")
+    try:
+        MigrationRunner(db).apply_pending()
+        cand, job = _seed_candidate_and_job(db)
+
+        # Seed a base primary PDF inside workspace data/ (copied to temp path only via mock)
+        base_pdf_path = tmp_path / "base_resume.pdf"
+        compile_markdown_to_ats_pdf(
+            "# Aarav Synthetic\n## Summary\nBase Primary Resume PDF.",
+            base_pdf_path,
+        )
+
+        sent_docs: list[str] = []
+
+        def tg_mock(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/sendDocument"):
+                sent_docs.append(request.url.path)
+                return httpx.Response(200, json={"ok": True, "result": {"message_id": 99}})
+            return httpx.Response(
+                200,
+                json={
+                    "ok": True,
+                    "result": [
+                        {
+                            "update_id": 800,
+                            "message": {"chat": {"id": 111}, "text": "/resume"},
+                        }
+                    ],
+                },
+            )
+
+        out_dir = str(tmp_path / "pkgs")
+        token = "test-local-token-at-least-32-chars"
+        server = LocalAPIServer(
+            db_manager=db,
+            api_token=token,
+            host="127.0.0.1",
+            port=0,
+            discovery_config_path=ROOT / "config" / "discovery.yaml",
+            scoring_config_path=SCORING_CFG,
+            routing_config_path=ROOT / "config" / "model_routing.yaml",
+            candidate_profile_path=tmp_path / "missing.yaml",
+            telegram_bot_token="123456789:AAFakeTelegramBotTokenForUnitTesting12345",
+            telegram_chat_id="111",
+            telegram_http_transport=httpx.MockTransport(tg_mock),
+        )
+        server.start()
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host, port = server.server_address
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            with httpx.Client(base_url=f"http://{host}:{port}", timeout=10.0) as client:
+                # 1. GET /ui is open HTML without secrets
+                ui_resp = client.get("/ui")
+                assert ui_resp.status_code == 200
+                assert "Job Hunt Review Console" in ui_resp.text
+                assert "View My Primary Resume" in ui_resp.text
+                assert "d.primary_resume_version" in ui_resp.text
+                assert "d.alternative_resume_version" in ui_resp.text
+                assert "pkg.alternative_resume_version_id" not in ui_resp.text
+                assert token not in ui_resp.text
+
+                # 2. GET /recommendations requires auth and returns seeded job
+                assert client.get("/recommendations").status_code == 401
+                rec_resp = client.get(
+                    f"/recommendations?candidate_id={cand.id}", headers=headers
+                )
+                assert rec_resp.status_code == 200
+                assert rec_resp.json()["count"] == 1
+                assert rec_resp.json()["items"][0]["job_id"] == job.id
+
+                # 3. POST /packages/prepare-one creates package + PDFs on demand
+                prep_resp = client.post(
+                    "/packages/prepare-one",
+                    headers=headers,
+                    json={
+                        "job_id": job.id,
+                        "candidate_id": cand.id,
+                        "use_ai": False,
+                        "output_dir": out_dir,
+                    },
+                )
+                assert prep_resp.status_code == 200
+                pkg_id = prep_resp.json()["package_id"]
+                assert pkg_id.startswith("pkg_")
+
+                # 4. GET /packages/{id}/pdf/primary & alternative serve valid PDF bytes
+                for choice in ("primary", "alternative"):
+                    pdf_resp = client.get(
+                        f"/packages/{pkg_id}/pdf/{choice}",
+                        params={"output_dir": out_dir},
+                        headers=headers,
+                    )
+                    assert pdf_resp.status_code == 200
+                    assert pdf_resp.headers["content-type"] == "application/pdf"
+                    assert pdf_resp.content.startswith(b"%PDF-1.4")
+
+                # 5. /resume command recognized by /telegram/poll-callbacks
+                poll_resp = client.post(
+                    "/telegram/poll-callbacks",
+                    headers=headers,
+                    json={"include_commands": True},
+                )
+                assert poll_resp.status_code == 200
+                assert poll_resp.json()["commands"][0]["text"] == "/resume"
+        finally:
+            server.shutdown()
+            thread.join(timeout=2.0)
+
+        # 6. Verify Workflow 04 includes Preview Primary & Preview Alt nodes
+        wf04 = json.loads(
+            (ROOT / "workflows" / "n8n" / "04_telegram_human_approval_queue.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        wf04_nodes = {n["name"]: n for n in wf04["nodes"]}
+        assert "If Preview PDF" in wf04_nodes
+        assert "Send Preview PDF" in wf04_nodes
+        assert "Answer Preview Callback" in wf04_nodes
+        assert "preview_primary" in json.dumps(wf04_nodes["Send Approval Card"]["parameters"])
+        assert "preview_alternative" in json.dumps(wf04_nodes["Send Approval Card"]["parameters"])
+    finally:
+        db.close()

@@ -416,6 +416,8 @@ def test_tr020_tr021_tr022_tr023_api_endpoints(tmp_path: Path) -> None:
         assert prep["prepared"] == 1
         pkg_id = prep["packages"][0]["package_id"]
         assert prep["packages"][0]["exported_count"] == 6
+        assert prep["packages"][0]["overall_score"] == 86.5
+        assert prep["packages"][0]["primary_url"].startswith("https://")
 
         st_dup, prep_dup = server.dispatch(
             "POST",
@@ -635,7 +637,25 @@ def test_hybrid_ui_pdf_endpoints_recommendations_and_resume_cmd(tmp_path: Path) 
         assert "If Preview PDF" in wf04_nodes
         assert "Send Preview PDF" in wf04_nodes
         assert "Answer Preview Callback" in wf04_nodes
+        assert "If Authorized Resume Command" in wf04_nodes
+        assert "Send Base Resume PDF" in wf04_nodes
         assert "preview_primary" in json.dumps(wf04_nodes["Send Approval Card"]["parameters"])
         assert "preview_alternative" in json.dumps(wf04_nodes["Send Approval Card"]["parameters"])
+
+        wf01 = json.loads(
+            (ROOT / "workflows" / "n8n" / "01_scheduled_discovery_and_matching.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        wf01_nodes = {n["name"]: n for n in wf01["nodes"]}
+        assert "If Packages Prepared" in wf01_nodes
+        assert "Split Prepared Packages" in wf01_nodes
+        assert "Send Prepared Package Card" in wf01_nodes
+        assert "preview_primary" in json.dumps(
+            wf01_nodes["Send Prepared Package Card"]["parameters"]
+        )
+        assert "preview_alternative" in json.dumps(
+            wf01_nodes["Send Prepared Package Card"]["parameters"]
+        )
     finally:
         db.close()

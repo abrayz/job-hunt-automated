@@ -45,7 +45,7 @@
     {
       "parameters": {
         "chatId": "={{$env.TELEGRAM_CHAT_ID}}",
-        "text": "=Approval Review [{{$json.package_id}}]\nCompany: {{$json.company_name}}\nRole: {{$json.job_title}}\nScore: {{$json.overall_score ?? 'n/a'}}\nValidation Passed: {{$json.factual_validation_passed}}\nPrimary Focus: {{$json.primary_positioning_focus}}\nAlternative Focus: {{$json.alternative_positioning_focus}}\nApply Link: {{$json.primary_url}}\nReview UI: http://127.0.0.1:8787/ui",
+        "text": "=Approval Review [{{$json.package_id}}]\nCompany: {{$json.company_name}}\nRole: {{$json.job_title}}\nScore: {{$json.overall_score ?? 'n/a'}}\nValidation Passed: {{$json.factual_validation_passed}}\nPrimary Focus: {{$json.primary_positioning_focus}}\nAlternative Focus: {{$json.alternative_positioning_focus}}\nApply Link: {{$json.primary_url}}{{ $env.REVIEW_UI_URL ? '\\nReview UI: ' + $env.REVIEW_UI_URL : '' }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -129,6 +129,9 @@
         "url": "http://127.0.0.1:8787/telegram/poll-callbacks",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"include_commands\": true\n}",
         "options": {
           "timeout": 15000
         }
@@ -622,6 +625,110 @@
           "name": "Telegram Bot Account"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-has-commands-04",
+              "leftValue": "={{$json.command_count ?? 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-has-commands-04",
+      "name": "If Has Commands",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 1200]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "commands",
+        "options": {}
+      },
+      "id": "split-commands-04",
+      "name": "Split Commands",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [920, 1200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-cmd-chat-04",
+              "leftValue": "={{String($json.message?.chat?.id ?? '')}}",
+              "rightValue": "={{String($env.TELEGRAM_CHAT_ID)}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-cmd-resume-04",
+              "leftValue": "={{String($json.text ?? '')}}",
+              "rightValue": "^/(resume|primary|myresume)$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-auth-resume-cmd-04",
+      "name": "If Authorized Resume Command",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1160, 1200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/telegram/send-base-resume",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"candidate_id\": \"default_candidate\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-send-base-resume-04",
+      "name": "Send Base Resume PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1400, 1200],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CONFIGURE_IN_N8N",
+          "name": "Local Python API Bearer Auth"
+        }
+      }
     }
   ],
   "connections": {
@@ -638,7 +745,21 @@
       "main": [[{"node": "Poll Telegram Callbacks", "type": "main", "index": 0}]]
     },
     "Poll Telegram Callbacks": {
-      "main": [[{"node": "If Has Callbacks", "type": "main", "index": 0}]]
+      "main": [
+        [
+          {"node": "If Has Callbacks", "type": "main", "index": 0},
+          {"node": "If Has Commands", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "If Has Commands": {
+      "main": [[{"node": "Split Commands", "type": "main", "index": 0}], []]
+    },
+    "Split Commands": {
+      "main": [[{"node": "If Authorized Resume Command", "type": "main", "index": 0}]]
+    },
+    "If Authorized Resume Command": {
+      "main": [[{"node": "Send Base Resume PDF", "type": "main", "index": 0}], []]
     },
     "If Has Callbacks": {
       "main": [[{"node": "Split Callbacks", "type": "main", "index": 0}], []]

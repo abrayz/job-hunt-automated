@@ -1124,6 +1124,7 @@ class LocalAPIServer:
             }
             skip_jobs = existing_pkg_jobs | existing_app_jobs
             selected_jobs: list[NormalizedJob] = []
+            scores_by_job_id: dict[str, float] = {}
             skipped_existing = 0
             for item in ranked:
                 if float(item["overall_score"]) < req.min_score:
@@ -1137,6 +1138,7 @@ class LocalAPIServer:
                     continue
                 sources = job_repo.get_job_sources(jid)
                 selected_jobs.append(row_to_normalized_job(dict(jrow), sources))
+                scores_by_job_id[jid] = float(item["overall_score"])
                 if len(selected_jobs) >= req.max_packages:
                     break
 
@@ -1171,6 +1173,8 @@ class LocalAPIServer:
                         "job_id": job.id,
                         "company_name": job.company_name,
                         "job_title": job.title,
+                        "overall_score": scores_by_job_id.get(job.id),
+                        "primary_url": job.source_url,
                         "factual_validation_passed": res.package.factual_validation_passed,
                         "approval_status": res.package.approval_status.value,
                         "primary_positioning_focus": res.primary_draft.positioning_focus,

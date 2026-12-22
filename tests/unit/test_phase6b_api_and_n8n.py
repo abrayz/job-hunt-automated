@@ -18,6 +18,7 @@ from core.contracts import (
     NormalizedJob,
     SkillProficiency,
     WorkMode,
+    utc_now_iso,
 )
 from database.connection import DatabaseManager
 from database.migrations.runner import MigrationRunner
@@ -156,7 +157,7 @@ def test_email_alert_parsing_for_indian_portals_and_safety() -> None:
         subject="New DevOps & SRE jobs in Bengaluru",
         body_html=html_body,
         body_text="Senior DevOps Engineer at Razorpay (Bengaluru) with Kubernetes & Linux",
-        received_at_utc="2026-12-15T06:00:00Z",
+        received_at_utc=utc_now_iso(),
         message_id="msg_01",
     )
     assert detect_email_portal(payload.sender, payload.subject, html_body) == "linkedin"
@@ -257,7 +258,7 @@ def test_local_api_server_auth_endpoints_and_safety(tmp_path: Path) -> None:
                     "DevOps Engineer at PhonePe (Bengaluru)</a>"
                     "<p>Kubernetes, Docker, Linux, CI/CD experience in Bengaluru India.</p>"
                 ),
-                "received_at_utc": "2026-12-15T10:00:00Z",
+                "received_at_utc": utc_now_iso(),
                 "message_id": "naukri_01",
             }
             r1 = client.post("/ingestion/email-alert", headers=headers, json=alert_payload)

@@ -508,7 +508,7 @@ async function selectPackage(pkgId) {
       <div class="pdf-split">
         <div class="pdf-pane">
           <div class="pdf-head">
-            <span>Primary Tailored Resume (${esc(primaryVer?.positioning_focus || "Primary")})</span>
+            <span>Primary Resume (Base — Default)</span>
             <div style="display:flex;gap:6px">
               <button onclick="sendPkgPdfTg('${esc(pkgId)}','primary')">Send to Telegram</button>
               <a class="btn" href="${primaryUrl}" download="${esc(pkgId)}_primary.pdf">PDF</a>
@@ -519,7 +519,7 @@ async function selectPackage(pkgId) {
         ${altUrl ? `
         <div class="pdf-pane">
           <div class="pdf-head">
-            <span>Alternative Resume (${esc(altVer?.positioning_focus || "Alternative")})</span>
+            <span>Role-Tailored Alternative (${esc(altVer?.positioning_focus || "Tailored")})</span>
             <div style="display:flex;gap:6px">
               <button onclick="sendPkgPdfTg('${esc(pkgId)}','alternative')">Send to Telegram</button>
               <a class="btn" href="${altUrl}" download="${esc(pkgId)}_alternative.pdf">PDF</a>

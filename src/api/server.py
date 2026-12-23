@@ -40,7 +40,11 @@ from api.auth import (
 from api.ui import render_dashboard_html
 from applications.approval import ApprovalQueueService
 from applications.feedback import compute_feedback_aggregates
-from applications.package_builder import ApplicationPackageBuilder, resolve_safe_package_dir
+from applications.package_builder import (
+    ApplicationPackageBuilder,
+    resolve_safe_base_resume_path,
+    resolve_safe_package_dir,
+)
 from applications.tracker import ApplicationTrackerService
 from core.config import load_app_settings, load_yaml_config
 from core.contracts import NormalizedJob, utc_now_iso
@@ -311,6 +315,14 @@ class _APIRequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.OK,
                 {"status": "ok", "service": "job-hunt-local-api"},
             )
+            return
+
+        if method == "GET" and path == "/":
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", "/ui")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
             return
 
         if method == "GET" and path == "/ui":
@@ -674,13 +686,14 @@ class LocalAPIServer:
                             commands.append({"update_id": uid, "message": msg, "text": txt})
 
             if max_update_id is not None:
-                self._telegram_offset = max_update_id + 1
+                next_offset = max_update_id + 1
                 ai_repo.record_system_event(
                     "INFO",
                     "telegram_poller",
                     "telegram_poll_offset",
-                    metadata={"next_offset": self._telegram_offset},
+                    metadata={"next_offset": next_offset},
                 )
+                self._telegram_offset = next_offset
 
             result: dict[str, Any] = {
                 "count": len(callbacks),
@@ -724,22 +737,35 @@ class LocalAPIServer:
         if rver is None:
             raise KeyError(str(version_id))
 
-        target_dir = resolve_safe_package_dir(req.output_dir, str(pkg["job_id"]))
-        pdf_path = (target_dir / f"resume_{choice}.pdf").resolve()
-        if not pdf_path.is_relative_to(target_dir):
-            raise ValueError("Unsafe PDF artifact path.")
-        if not pdf_path.exists():
-            contact_line = load_local_contact_header(self.candidate_profile_path)
-            compile_markdown_to_ats_pdf(
-                str(rver["content_markdown"]),
-                pdf_path,
-                contact_line=contact_line,
+        pdf_bytes: bytes | None = None
+        filename: str | None = None
+        caption: str
+        if choice == "primary":
+            try:
+                pdf_bytes, filename = self.get_base_resume_pdf_bytes(str(pkg["candidate_id"]))
+                caption = f"Primary Resume [{package_id}] ({filename})"
+            except KeyError:
+                pdf_bytes = None
+                filename = None
+
+        if pdf_bytes is None or filename is None:
+            target_dir = resolve_safe_package_dir(req.output_dir, str(pkg["job_id"]))
+            pdf_path = (target_dir / f"resume_{choice}.pdf").resolve()
+            if not pdf_path.is_relative_to(target_dir):
+                raise ValueError("Unsafe PDF artifact path.")
+            if not pdf_path.exists():
+                contact_line = load_local_contact_header(self.candidate_profile_path)
+                compile_markdown_to_ats_pdf(
+                    str(rver["content_markdown"]),
+                    pdf_path,
+                    contact_line=contact_line,
+                )
+            filename = pdf_path.name
+            pdf_bytes = pdf_path.read_bytes()
+            caption = (
+                f"Tailored {choice.title()} Resume [{package_id}] ({rver.get('positioning_focus')})"
             )
 
-        caption = (
-            f"Tailored {choice.title()} Resume [{package_id}] ({rver.get('positioning_focus')})"
-        )
-        pdf_bytes = pdf_path.read_bytes()
         url = f"https://api.telegram.org/bot{token}/sendDocument"
         try:
             with httpx.Client(
@@ -748,7 +774,7 @@ class LocalAPIServer:
                 resp = client.post(
                     url,
                     data={"chat_id": chat_id, "caption": caption[:1024]},
-                    files={"document": (pdf_path.name, pdf_bytes, "application/pdf")},
+                    files={"document": (filename, pdf_bytes, "application/pdf")},
                 )
         except httpx.HTTPError as exc:
             safe_msg = str(exc).replace(token, "[REDACTED_TELEGRAM_TOKEN]")
@@ -769,7 +795,7 @@ class LocalAPIServer:
                 "sent": True,
                 "package_id": package_id,
                 "resume_choice": choice,
-                "filename": pdf_path.name,
+                "filename": filename,
             },
         )
 
@@ -780,10 +806,7 @@ class LocalAPIServer:
             row = pkg_repo.get_latest_resume(candidate_id)
         if row is None or not row.get("file_path"):
             raise KeyError(f"Base resume PDF not found for candidate '{candidate_id}'")
-        candidate_path = Path(str(row["file_path"])).resolve()
-        allowed_roots = [Path("data").resolve(), Path.cwd().resolve() / "data"]
-        if not any(candidate_path.is_relative_to(root) for root in allowed_roots):
-            raise ValueError("Blocked base resume path outside data/ directory.")
+        candidate_path = resolve_safe_base_resume_path(str(row["file_path"]))
         if not candidate_path.exists() or candidate_path.suffix.lower() != ".pdf":
             raise KeyError(f"Base resume PDF file missing for candidate '{candidate_id}'")
         return (candidate_path.read_bytes(), candidate_path.name)
@@ -814,6 +837,11 @@ class LocalAPIServer:
             rver = pkg_repo.get_resume_version(str(version_id))
             if rver is None:
                 raise KeyError(str(version_id))
+            if choice == "primary":
+                try:
+                    return self.get_base_resume_pdf_bytes(str(pkg["candidate_id"]))
+                except KeyError:
+                    pass
             target_dir = resolve_safe_package_dir(output_dir, str(pkg["job_id"]))
             pdf_path = (target_dir / f"resume_{choice}.pdf").resolve()
             if not pdf_path.is_relative_to(target_dir):

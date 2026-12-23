@@ -570,7 +570,14 @@ def test_hybrid_ui_pdf_endpoints_recommendations_and_resume_cmd(tmp_path: Path) 
         headers = {"Authorization": f"Bearer {token}"}
         try:
             with httpx.Client(base_url=f"http://{host}:{port}", timeout=10.0) as client:
-                # 1. GET /ui is open HTML without secrets
+                # 1. GET / redirects to /ui and GET /ui is open HTML without secrets
+                root_resp = client.get("/", follow_redirects=False)
+                assert root_resp.status_code == 302
+                assert root_resp.headers["location"] == "/ui"
+                assert "[tool.setuptools.package-data]" in (
+                    ROOT / "pyproject.toml"
+                ).read_text(encoding="utf-8")
+
                 ui_resp = client.get("/ui")
                 assert ui_resp.status_code == 200
                 assert "Job Hunt Review Console" in ui_resp.text
@@ -657,5 +664,179 @@ def test_hybrid_ui_pdf_endpoints_recommendations_and_resume_cmd(tmp_path: Path) 
         assert "preview_alternative" in json.dumps(
             wf01_nodes["Send Prepared Package Card"]["parameters"]
         )
+    finally:
+        db.close()
+
+
+def test_get_base_resume_pdf_normalizes_windows_backslashes_and_blocks_traversal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    pdf_file = data_dir / "resume_test.pdf"
+    compile_markdown_to_ats_pdf("# Test\n## Summary\nBase PDF.", pdf_file)
+    outside_pdf = tmp_path / "secret.pdf"
+    compile_markdown_to_ats_pdf("# Secret\n## Summary\nOutside.", outside_pdf)
+
+    db = DatabaseManager(":memory:")
+    try:
+        MigrationRunner(db).apply_pending()
+        cand, _ = _seed_candidate_and_job(db)
+        server = LocalAPIServer(
+            db_manager=db,
+            api_token="test-local-token-at-least-32-chars",
+            host="127.0.0.1",
+            port=0,
+            discovery_config_path=ROOT / "config" / "discovery.yaml",
+            scoring_config_path=SCORING_CFG,
+            routing_config_path=ROOT / "config" / "model_routing.yaml",
+            candidate_profile_path=tmp_path / "missing.yaml",
+        )
+
+        # Windows-style relative path stored in SQLite resolves cleanly under data/
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO resumes (
+                    id, candidate_id, file_name, file_path, file_sha256,
+                    raw_text, is_master, ingested_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, '2026-12-23T00:00:00Z');
+                """,
+                (
+                    "res_win_ok",
+                    cand.id,
+                    "resume_test.pdf",
+                    r"data\resume_test.pdf",
+                    "0" * 64,
+                    "Base PDF.",
+                ),
+            )
+        pdf_bytes, filename = server.get_base_resume_pdf_bytes(cand.id)
+        assert filename == "resume_test.pdf"
+        assert pdf_bytes.startswith(b"%PDF-1.4")
+
+        # Windows-style traversal path escaping data/ must still be rejected
+        with db.transaction() as conn:
+            conn.execute(
+                "UPDATE resumes SET file_path = ? WHERE id = 'res_win_ok';",
+                (r"data\..\secret.pdf",),
+            )
+        with pytest.raises(ValueError, match="Blocked base resume path outside data/"):
+            server.get_base_resume_pdf_bytes(cand.id)
+    finally:
+        db.close()
+
+
+def test_base_resume_always_used_as_primary_and_only_alternative_tailored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    base_pdf_path = data_dir / "Base Candidate Resume.pdf"
+    compile_markdown_to_ats_pdf(
+        "# Base Candidate\n## Summary\nUnmodified base primary resume.",
+        base_pdf_path,
+    )
+    expected_base_bytes = base_pdf_path.read_bytes()
+
+    sent_payloads: list[tuple[str, bytes]] = []
+
+    def tg_mock(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendDocument"):
+            sent_payloads.append((request.url.path, request.content))
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 101}})
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    db = DatabaseManager(":memory:")
+    try:
+        MigrationRunner(db).apply_pending()
+        cand, job = _seed_candidate_and_job(db)
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO resumes (
+                    id, candidate_id, file_name, file_path, file_sha256,
+                    raw_text, is_master, ingested_at_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, '2026-12-23T00:00:00Z');
+                """,
+                (
+                    "res_base_primary",
+                    cand.id,
+                    base_pdf_path.name,
+                    f"data/{base_pdf_path.name}",
+                    "1" * 64,
+                    "Unmodified base primary resume.",
+                ),
+            )
+
+        out_dir = tmp_path / "packages"
+        cand_repo = CandidateRepository(db)
+        job_repo = JobRepository(db)
+        pkg_repo = ResumePackageRepository(db)
+        scoring_config = load_scoring_config(SCORING_CFG)
+        taxonomy = SkillTaxonomy.from_scoring_config(scoring_config)
+        tailor = ResumeTailor(scoring_config, taxonomy)
+        builder = ApplicationPackageBuilder(cand_repo, job_repo, pkg_repo, tailor)
+
+        pkg_res = builder.prepare_package(
+            job,
+            cand,
+            use_ai=False,
+            dry_run=False,
+            output_dir=out_dir,
+        )
+        assert pkg_res.package_id is not None
+        assert pkg_res.primary_draft.model_run_id is None
+        assert pkg_res.primary_draft.positioning_focus.startswith("Base Primary Resume")
+        assert pkg_res.alternative_draft.positioning_type == "alternative"
+        assert (
+            pkg_res.alternative_draft.positioning_focus
+            == tailor.select_positioning_angles(job, cand, None)[0]
+        )
+        primary_exported = next(p for p in pkg_res.exported_files if p.name == "resume_primary.pdf")
+        assert primary_exported.read_bytes() == expected_base_bytes
+
+        server = LocalAPIServer(
+            db_manager=db,
+            api_token="test-local-token-at-least-32-chars",
+            host="127.0.0.1",
+            port=0,
+            discovery_config_path=ROOT / "config" / "discovery.yaml",
+            scoring_config_path=SCORING_CFG,
+            routing_config_path=ROOT / "config" / "model_routing.yaml",
+            candidate_profile_path=tmp_path / "missing.yaml",
+            telegram_bot_token="123456789:AAFakeTelegramBotTokenForUnitTesting12345",
+            telegram_chat_id="111",
+            telegram_http_transport=httpx.MockTransport(tg_mock),
+        )
+
+        # GET primary returns exact unmodified base PDF; GET alternative returns tailored PDF
+        p_bytes, p_name = server.get_package_pdf_bytes(
+            pkg_res.package_id, "primary", output_dir=str(out_dir)
+        )
+        assert p_name == base_pdf_path.name
+        assert p_bytes == expected_base_bytes
+
+        a_bytes, a_name = server.get_package_pdf_bytes(
+            pkg_res.package_id, "alternative", output_dir=str(out_dir)
+        )
+        assert a_name == f"{pkg_res.package_id}_alternative.pdf"
+        assert a_bytes.startswith(b"%PDF-1.4")
+        assert a_bytes != expected_base_bytes
+
+        # Telegram send for primary sends the exact base PDF filename and bytes
+        st_tg, tg_res = server.dispatch(
+            "POST",
+            f"/packages/{pkg_res.package_id}/send-telegram-pdf",
+            {},
+            {"resume_choice": "primary", "output_dir": str(out_dir)},
+        )
+        assert st_tg == 200
+        assert tg_res["sent"] is True
+        assert tg_res["filename"] == base_pdf_path.name
+        assert sent_payloads
+        assert expected_base_bytes in sent_payloads[0][1]
     finally:
         db.close()

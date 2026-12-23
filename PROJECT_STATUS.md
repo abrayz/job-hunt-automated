@@ -1,7 +1,7 @@
 # PROJECT_STATUS.md
 
 **Project:** Job Search Automation (Version 3.0 + Version 3.1 Addendum)  
-**Last Updated:** 2026-12-21  
+**Last Updated:** 2026-12-23  
 **Current Phase:** Phases 1–8 Complete (`main` @ `0f6751700b3c88601340a019c47dedc4fefed18b` + uncommitted Hybrid Review UI & `validator.py` clause-level fix)
 
 ---
@@ -49,7 +49,7 @@
   - `src/resumes/ingest.py` (`pypdf` PDF extraction + SQLite storage without printing raw text)
   - `scripts/init_foundation.py`
 - **Tests (`tests/unit/`):**
-  - 17 test modules, `144 passed` via `.\.venv\Scripts\pytest.exe -q` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 19 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 7 Phase 6b localhost API/Telegram callback polling/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback + 7 AI hardening Buckets A & B / Pattern 2 / Policy B + 6 Phase 8 `TR-011`/`TR-013`/`TR-019`/`TR-020`–`TR-023` & Hybrid UI tests using mocked HTTP and in-memory/tmp SQLite)
+  - 17 test modules, `146 passed` via `.\.venv\Scripts\pytest.exe -q` (25 foundation + 50 discovery/Workday/Adzuna/normalisation/dedup + 13 matching + 19 resume parsing/PII/validation/tailoring/packaging + 8 Phase 6 approval-gate/state-machine/lineage/CLI/circular-import + 7 Phase 6b localhost API/Telegram callback polling/email-alert/recruiter-reply/n8n export + 9 Phase 7 evaluation/governance/rollback + 7 AI hardening Buckets A & B / Pattern 2 / Policy B + 8 Phase 8 `TR-011`/`TR-013`/`TR-019`/`TR-020`–`TR-023`, Hybrid UI, Windows-path/traversal, & base-as-primary tests using mocked HTTP and in-memory/tmp SQLite)
   - `.\.venv\Scripts\ruff.exe check src tests scripts`: `All checks passed!`
 - **Phase 2 Deliverables (`feature/job-discovery` merged at `65f4610229f66b1bc17c93c972d9def8bebf157b`):**
   - `config/discovery.yaml`: India DevOps/Cloud/Platform/SRE role, consultancy, location, and freshness configuration plus curated live-verified public ATS/API sources (`himalayas`, `remotive`, `greenhouse`, `lever`, `ashby`, `smartrecruiters`, and `workable` template).
@@ -118,6 +118,18 @@
   - `workflows/n8n/01_scheduled_discovery_and_matching.json`: added `If Packages Prepared` -> `Split Prepared Packages` -> `Send Prepared Package Card` (with `📄 Preview Primary` / `📄 Preview Alt` buttons) and conditional `$env.REVIEW_UI_URL`.
   - `workflows/n8n/04_telegram_human_approval_queue.json`: enabled `include_commands: true` and added `If Has Commands` -> `Split Commands` -> `If Authorized Resume Command` (`^/(resume|primary|myresume)$`) -> `Send Base Resume PDF` (`POST /telegram/send-base-resume`) plus conditional `$env.REVIEW_UI_URL`.
   - `.env.example` & `docker-compose.yml`: added optional `REVIEW_UI_URL` and `N8N_EDITOR_BASE_URL` / `WEBHOOK_URL` passthrough for Windows laptop Tailscale `tailscale serve` HTTPS access.
+- **OCI VM Live Deployment Fixes *(uncommitted, verified live 2026-12-23)*:**
+  - `src/api/server.py` (`get_base_resume_pdf_bytes`): normalized Windows backslashes (`replace("\\", "/")`) before `Path(...).resolve()` while keeping the strict `data/` traversal guard intact so Windows-ingested `resumes.file_path` entries work on Linux containers.
+  - `src/api/server.py` (`_poll_telegram_callbacks`): persisted `telegram_poll_offset` to SQLite *before* mutating `self._telegram_offset` in memory so transient DB write failures never silently skip updates.
+  - OCI VM `~/job-hunt-automated/data`: repaired UID/GID mismatch (`ubuntu`=`1001` vs container `appuser`=`1000`) via `chown -R 1000:1001`, directories `2775`, files `664`; rebuilt `job-hunt-api` and verified live HTTP `200` on Primary PDF, Alternative PDF, Base Resume PDF, `POST /telegram/send-base-resume`, and Tailscale `/ui`.
+- **Base Resume as Permanent Primary (`uncommitted, verified live 2026-12-23`):**
+  - `src/applications/package_builder.py`: added `resolve_safe_base_resume_path()` and `use_base_as_primary: bool = True` in `prepare_package()` so when a candidate's base PDF exists inside `data/`, it is used verbatim as Primary (`resume_primary.pdf` copied directly, zero primary AI call) and only Alternative is tailored using the #1 JD positioning angle.
+  - `src/api/server.py` (`get_base_resume_pdf_bytes`, `get_package_pdf_bytes`, `_send_telegram_pdf`): reused `resolve_safe_base_resume_path()` and served/sent the unmodified base PDF for `primary` across all existing and new packages (verified live `177358B` matching the base PDF in `data/`).
+  - `src/api/dashboard.html`: updated review pane labels to `Primary Resume (Base — Default)` and `Role-Tailored Alternative (...)`.
+- **OCI Live Tailscale & Packaging Fixes *(uncommitted)*:**
+  - `pyproject.toml` (`[tool.setuptools.package-data]` `"*" = ["*.html"]`) & `src/api/ui.py` (fallback path `/app/src/api/dashboard.html`): ensured `dashboard.html` is packaged in non-editable Docker installs (fixed `500 FileNotFoundError` on `/ui`).
+  - `src/api/server.py`: added `GET /` -> `302 Found` redirect to `/ui` so bare Tailscale hostname opens the Review Console cleanly instead of returning `401`.
+  - `docker-compose.yml`: added `N8N_PROXY_HOPS=1` so n8n trusts `tailscale serve`'s `X-Forwarded-For` header cleanly.
 - **Persistent Project Memory & Automated Documentation Lifecycle:**
   - `TECHNICAL_RECOMMENDATIONS.md`: Engineering recommendation and decision register (`0` pending items — all `TR-001` through `TR-023` implemented, verified, and transferred to `PROJECT_STATUS.md`).
   - `AGENTS.md` (Section 6) & `.agents/agents/*.md`: Mandatory pre-work review, approval boundary for pending/deferred items, Lead Architect shared-doc ownership, and specialist completion report item #8.

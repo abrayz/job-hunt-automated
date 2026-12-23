@@ -42,6 +42,16 @@ class PreparedPackageResult(BaseModel):
     exported_files: list[Path] = Field(default_factory=list)
 
 
+def resolve_safe_base_resume_path(file_path: str) -> Path:
+    """Resolve a stored base resume PDF path strictly inside data/, handling Windows slashes."""
+    raw_path = file_path.strip().replace("\\", "/")
+    candidate_path = Path(raw_path).resolve()
+    allowed_roots = (Path("data").resolve(), Path.cwd().resolve() / "data")
+    if not any(candidate_path.is_relative_to(root) for root in allowed_roots):
+        raise ValueError("Blocked base resume path outside data/ directory.")
+    return candidate_path
+
+
 def resolve_safe_package_dir(output_dir: Path | str, job_id: str) -> Path:
     """Resolve <output_dir>/<safe_job_id>/ while strictly blocking path traversal."""
     if not job_id or "\x00" in job_id:
@@ -212,6 +222,7 @@ class ApplicationPackageBuilder:
         application_notes: str,
         contact_line: str | None = None,
         export_pdf: bool = True,
+        base_pdf_path: Path | None = None,
     ) -> list[Path]:
         target_dir = resolve_safe_package_dir(output_dir, job_id)
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -233,15 +244,24 @@ class ApplicationPackageBuilder:
             exported.append(out_path)
 
         if export_pdf:
-            for pdf_name, md_text in (
-                ("resume_primary.pdf", primary_draft.content_markdown),
-                ("resume_alternative.pdf", alternative_draft.content_markdown),
-            ):
-                pdf_path = (target_dir / pdf_name).resolve()
-                if not pdf_path.is_relative_to(target_dir):
-                    raise ValueError(f"Unsafe PDF artifact path: {pdf_path}")
-                compile_markdown_to_ats_pdf(md_text, pdf_path, contact_line=contact_line)
-                exported.append(pdf_path)
+            primary_pdf_path = (target_dir / "resume_primary.pdf").resolve()
+            if not primary_pdf_path.is_relative_to(target_dir):
+                raise ValueError(f"Unsafe PDF artifact path: {primary_pdf_path}")
+            if base_pdf_path is not None and base_pdf_path.exists():
+                primary_pdf_path.write_bytes(base_pdf_path.read_bytes())
+            else:
+                compile_markdown_to_ats_pdf(
+                    primary_draft.content_markdown, primary_pdf_path, contact_line=contact_line
+                )
+            exported.append(primary_pdf_path)
+
+            alt_pdf_path = (target_dir / "resume_alternative.pdf").resolve()
+            if not alt_pdf_path.is_relative_to(target_dir):
+                raise ValueError(f"Unsafe PDF artifact path: {alt_pdf_path}")
+            compile_markdown_to_ats_pdf(
+                alternative_draft.content_markdown, alt_pdf_path, contact_line=contact_line
+            )
+            exported.append(alt_pdf_path)
         return exported
 
     def prepare_package(
@@ -258,17 +278,25 @@ class ApplicationPackageBuilder:
         output_dir: Path | str | None = None,
         contact_line: str | None = None,
         export_pdf: bool = True,
+        use_base_as_primary: bool = True,
     ) -> PreparedPackageResult:
         """Prepare a dual-resume pending_approval application package for one job."""
         resolved_base_resume_id = base_resume_id
         resolved_raw_text = raw_resume_text
-        if resolved_base_resume_id is None or resolved_raw_text is None:
-            latest_resume = self.package_repo.get_latest_resume(candidate.id)
-            if latest_resume is not None:
-                if resolved_base_resume_id is None:
-                    resolved_base_resume_id = str(latest_resume["id"])
-                if resolved_raw_text is None:
-                    resolved_raw_text = str(latest_resume.get("raw_text") or "")
+        base_pdf_path: Path | None = None
+        latest_resume = self.package_repo.get_latest_resume(candidate.id)
+        if latest_resume is not None:
+            if resolved_base_resume_id is None:
+                resolved_base_resume_id = str(latest_resume["id"])
+            if resolved_raw_text is None:
+                resolved_raw_text = str(latest_resume.get("raw_text") or "")
+            if use_base_as_primary and latest_resume.get("file_path"):
+                try:
+                    candidate_pdf = resolve_safe_base_resume_path(str(latest_resume["file_path"]))
+                    if candidate_pdf.exists() and candidate_pdf.suffix.lower() == ".pdf":
+                        base_pdf_path = candidate_pdf
+                except ValueError:
+                    base_pdf_path = None
 
         facts = parse_candidate_facts(
             candidate,
@@ -305,22 +333,45 @@ class ApplicationPackageBuilder:
             job, candidate, resolved_eval
         )
 
-        primary_draft = self.tailor.generate_resume(
-            job,
-            candidate,
-            facts,
-            positioning_type="primary",
-            positioning_focus=primary_focus,
-            use_ai=use_ai,
-        )
-        alternative_draft = self.tailor.generate_resume(
-            job,
-            candidate,
-            facts,
-            positioning_type="alternative",
-            positioning_focus=alt_focus,
-            use_ai=use_ai,
-        )
+        if base_pdf_path is not None:
+            primary_draft = GeneratedResumeDraft(
+                positioning_type="primary",
+                positioning_focus=f"Base Primary Resume ({base_pdf_path.name})",
+                content_markdown=(
+                    (resolved_raw_text or "").strip()
+                    or f"# {candidate.full_name}\n\nBase primary resume: {base_pdf_path.name}\n"
+                ),
+                source_fact_ids=[f.id for f in facts],
+                model_run_id=None,
+                validation=FactualValidationResult(passed=True, issues=[]),
+            )
+            alternative_draft = self.tailor.generate_resume(
+                job,
+                candidate,
+                facts,
+                positioning_type="alternative",
+                positioning_focus=primary_focus,
+                use_ai=use_ai,
+            )
+            cover_letter_focus = alternative_draft.positioning_focus
+        else:
+            primary_draft = self.tailor.generate_resume(
+                job,
+                candidate,
+                facts,
+                positioning_type="primary",
+                positioning_focus=primary_focus,
+                use_ai=use_ai,
+            )
+            alternative_draft = self.tailor.generate_resume(
+                job,
+                candidate,
+                facts,
+                positioning_type="alternative",
+                positioning_focus=alt_focus,
+                use_ai=use_ai,
+            )
+            cover_letter_focus = primary_draft.positioning_focus
 
         cover_letter_text: str | None = None
         cover_letter_validation: FactualValidationResult | None = None
@@ -330,7 +381,7 @@ class ApplicationPackageBuilder:
                 job,
                 candidate,
                 facts,
-                positioning_focus=primary_draft.positioning_focus,
+                positioning_focus=cover_letter_focus,
                 use_ai=use_ai,
             )
             cover_letter_validation = validate_cover_letter_claims(
@@ -464,6 +515,7 @@ class ApplicationPackageBuilder:
                 application_notes=application_notes,
                 contact_line=contact_line,
                 export_pdf=export_pdf,
+                base_pdf_path=base_pdf_path,
             )
 
         return PreparedPackageResult(
